@@ -1,0 +1,351 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Security Helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-:]+$');
+    }
+
+    function isSha256Hex(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.admin == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function currentUserTier() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tier
+        : (isEmailVerified() ? 2 : 1);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'fullName', 'emailVerified', 'phoneVerified', 'tcknVerified', 'tier', 'deviceFingerprint']) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'emailVerified', 'phoneMasked', 'phoneVerified',
+          'tcknHash', 'tcknVerified', 'tier', 'authProvider', 'deviceFingerprint', 'ipMasked', 'updatedAt', 'admin'
+        ]) &&
+        data.uid == uid &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.emailVerified is bool &&
+        data.phoneVerified is bool &&
+        data.tcknVerified is bool &&
+        data.tier is int && data.tier >= 1 && data.tier <= 4 &&
+        data.deviceFingerprint is string && data.deviceFingerprint.size() >= 4 && data.deviceFingerprint.size() <= 64 &&
+        (!('tcknHash' in data) || data.tcknHash == '' || isSha256Hex(data.tcknHash)) &&
+        (!('admin' in data) || data.admin is bool) &&
+        // Never allow plaintext TCKN fields
+        !('tckn' in data) && !('tcknRaw' in data) && !('tcKimlikNo' in data) && !('isAdmin' in data);
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'categories', 'defaultTags', 'platformSubtitle', 'heroDescription',
+          'tier2MaxAccountsPerDevice', 'minTierToComment', 'minTierToPropose', 'requireAdminModeration'
+        ]) &&
+        data.keys().hasOnly([
+          'categories', 'defaultTags', 'platformSubtitle', 'heroDescription',
+          'tier2MaxAccountsPerDevice', 'minTierToComment', 'minTierToPropose',
+          'requireAdminModeration',
+          'maxVoteChangesPerDay', 'maxCommentEditsPerDay',
+          'maxDailyCommentsPerUser', 'maxDailyProposalsPerUser',
+          'actionCooldownSeconds', 'blockUrlsInComments',
+          'updatedAt'
+        ]) &&
+        data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 30 &&
+        data.defaultTags is list && data.defaultTags.size() <= 20 &&
+        data.platformSubtitle is string && data.platformSubtitle.size() >= 2 && data.platformSubtitle.size() <= 200 &&
+        data.heroDescription is string && data.heroDescription.size() >= 5 && data.heroDescription.size() <= 800 &&
+        data.tier2MaxAccountsPerDevice is int && data.tier2MaxAccountsPerDevice >= 1 && data.tier2MaxAccountsPerDevice <= 10 &&
+        data.minTierToComment is int && data.minTierToComment >= 2 && data.minTierToComment <= 4 &&
+        data.minTierToPropose is int && data.minTierToPropose >= 3 && data.minTierToPropose <= 4 &&
+        data.requireAdminModeration is bool &&
+        (!('maxVoteChangesPerDay' in data) || (data.maxVoteChangesPerDay is int && data.maxVoteChangesPerDay >= 1 && data.maxVoteChangesPerDay <= 10)) &&
+        (!('maxCommentEditsPerDay' in data) || (data.maxCommentEditsPerDay is int && data.maxCommentEditsPerDay >= 1 && data.maxCommentEditsPerDay <= 10)) &&
+        (!('maxDailyCommentsPerUser' in data) || (data.maxDailyCommentsPerUser is int && data.maxDailyCommentsPerUser >= 1 && data.maxDailyCommentsPerUser <= 50)) &&
+        (!('maxDailyProposalsPerUser' in data) || (data.maxDailyProposalsPerUser is int && data.maxDailyProposalsPerUser >= 1 && data.maxDailyProposalsPerUser <= 20)) &&
+        (!('actionCooldownSeconds' in data) || (data.actionCooldownSeconds is int && data.actionCooldownSeconds >= 0 && data.actionCooldownSeconds <= 300)) &&
+        (!('blockUrlsInComments' in data) || data.blockUrlsInComments is bool);
+    }
+
+    function isValidProposal(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'summary', 'authorName', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'slug', 'category', 'summary', 'description',
+          'authorName', 'authorUid', 'authorTier', 'isAuthorVerified',
+          'createdAt', 'status', 'tags', 'totalVotes', 'approvalRate', 'itemsCount'
+        ]) &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 220 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.summary is string && data.summary.size() >= 4 && data.summary.size() <= 600 &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120 &&
+        data.status in ['approved', 'pending', 'rejected'] &&
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 10));
+    }
+
+    function isValidItem(data) {
+      return data.keys().hasAll(['id', 'proposalId', 'itemNumber', 'title', 'content', 'status', 'votes', 'votesByTier']) &&
+        data.keys().hasOnly([
+          'id', 'proposalId', 'itemNumber', 'title', 'content', 'status',
+          'createdAt', 'submittedBy', 'submitterUid', 'isVerifiedSubmitter',
+          'votes', 'votesByTier', 'commentsCount', 'alternativesCount'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 220 &&
+        data.content is string && data.content.size() >= 5 && data.content.size() <= 4000 &&
+        data.itemNumber is int && data.itemNumber >= 1 && data.itemNumber <= 9999 &&
+        data.status in ['approved', 'pending', 'rejected'] &&
+        data.votes is map && data.votesByTier is map;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['id', 'itemId', 'proposalId', 'authorName', 'type', 'text', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'itemId', 'proposalId', 'itemNumber', 'proposalTitle',
+          'authorName', 'authorUid', 'authorTier', 'isVerified',
+          'type', 'text', 'alternativeDraft', 'supportCount',
+          'createdAt', 'editedAt', 'lastEditedDate', 'status'
+        ]) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120 &&
+        data.type in ['comment', 'alternative'] &&
+        data.text is string && data.text.size() >= 2 && data.text.size() <= 2000 &&
+        (!('alternativeDraft' in data) || (data.alternativeDraft is string && data.alternativeDraft.size() <= 4000)) &&
+        (!('lastEditedDate' in data) || (data.lastEditedDate is string && data.lastEditedDate.size() == 10)) &&
+        data.status in ['approved', 'pending', 'rejected'];
+    }
+
+    function isValidVote(data) {
+      return data.keys().hasAll(['id', 'itemId', 'proposalId', 'choice', 'tier', 'voterToken', 'deviceFingerprint', 'timestamp']) &&
+        data.keys().hasOnly([
+          'id', 'itemId', 'proposalId', 'choice', 'tier', 'uid',
+          'voterToken', 'ipMasked', 'deviceFingerprint', 'tcknHashPreview',
+          'timestamp', 'lastChangedDate', 'changeCountToday'
+        ]) &&
+        data.choice in ['accept', 'reject', 'abstain'] &&
+        data.tier is int && data.tier >= 1 && data.tier <= 4 &&
+        data.voterToken is string && data.voterToken.size() >= 4 && data.voterToken.size() <= 128 &&
+        data.deviceFingerprint is string && data.deviceFingerprint.size() >= 4 && data.deviceFingerprint.size() <= 64 &&
+        (!('lastChangedDate' in data) || (data.lastChangedDate is string && data.lastChangedDate.size() == 10)) &&
+        (!('changeCountToday' in data) || (data.changeCountToday is int && data.changeCountToday >= 0 && data.changeCountToday <= 10));
+    }
+
+    // ---- Platform Settings & Constants (Single-Document Low-Cost Config) ----
+    match /settings/{docId} {
+      allow get: if docId == 'app_config';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && docId == 'app_config' && isValidAppSettings(incoming());
+      allow delete: if false;
+    }
+
+    // ---- Private User Profiles (PII Isolated) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().get('admin', false) == false;
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().get('admin', false) == existing().get('admin', false) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().uid == existing().uid &&
+            incoming().tier >= existing().tier
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ---- SHA-256 TCKN Uniqueness Registry (Zero Plaintext) ----
+    match /tckn_hashes/{hashId} {
+      allow get: if isSha256Hex(hashId) && isSignedIn();
+      allow list: if false;
+      allow create: if isSha256Hex(hashId) &&
+        isSignedIn() &&
+        !exists(/databases/$(database)/documents/tckn_hashes/$(hashId)) &&
+        incoming().keys().hasAll(['uid', 'verifiedAt']) &&
+        incoming().keys().hasOnly(['uid', 'hashPreview', 'verifiedAt']) &&
+        incoming().uid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Device / IP+MAC Anti-Spam Registry ----
+    match /device_registry/{deviceKey} {
+      allow get: if isValidId(deviceKey);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(deviceKey) &&
+        incoming().keys().hasAll(['deviceKey', 'guestCount', 'tier2UserIds']) &&
+        incoming().keys().hasOnly(['deviceKey', 'guestCount', 'tier2UserIds', 'updatedAt']) &&
+        incoming().guestCount is int && incoming().guestCount >= 0 && incoming().guestCount <= 1 &&
+        incoming().tier2UserIds is list && incoming().tier2UserIds.size() <= 10;
+      allow delete: if isAdmin();
+    }
+
+    // ---- Proposals ----
+    match /proposals/{proposalId} {
+      allow get: if isValidId(proposalId) && (existing().status == 'approved' || isAdmin());
+      allow list: if resource.data.status == 'approved' || isAdmin();
+      allow create: if isValidId(proposalId) && isValidProposal(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          currentUserTier() >= 3 &&
+          incoming().status == 'pending' &&
+          incoming().authorUid == request.auth.uid
+        )
+      );
+      allow update: if isValidId(proposalId) && (
+        (isAdmin() && isValidProposal(incoming())) || (
+          // Aggregate vote counter update during voting
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalVotes', 'approvalRate']) &&
+          incoming().totalVotes is int && incoming().totalVotes >= 0 &&
+          incoming().approvalRate is int && incoming().approvalRate >= 0 && incoming().approvalRate <= 100 &&
+          incoming().status == existing().status
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---- Proposal Items ----
+    match /items/{itemId} {
+      allow get: if isValidId(itemId) && (existing().status == 'approved' || isAdmin());
+      allow list: if resource.data.status == 'approved' || isAdmin();
+      allow create: if isValidId(itemId) && isValidItem(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          currentUserTier() >= 3 &&
+          incoming().status == 'pending' &&
+          incoming().submitterUid == request.auth.uid
+        )
+      );
+      allow update: if isValidId(itemId) && (
+        (isAdmin() && isValidItem(incoming())) || (
+          // Vote count & tier breakdown updates allowed during voting/tier upgrade
+          incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'votesByTier']) &&
+          incoming().votes is map &&
+          incoming().votesByTier is map &&
+          incoming().status == existing().status &&
+          incoming().proposalId == existing().proposalId
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---- Comments & Alternative Drafts (1 Comment + 1 Alternative per User per Item, 1 Edit/Day) ----
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId) && (
+        existing().status == 'approved' ||
+        isAdmin() ||
+        (isSignedIn() && existing().get('authorUid', '') == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'approved' || isAdmin() || (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow create: if isValidId(commentId) && isValidComment(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          !exists(/databases/$(database)/documents/comments/$(commentId)) &&
+          commentId == ('c_' + incoming().itemId + '_' + incoming().type + '_' + request.auth.uid) &&
+          incoming().status == 'pending' &&
+          incoming().authorUid == request.auth.uid && (
+            (incoming().type == 'comment' && currentUserTier() >= 2) ||
+            (incoming().type == 'alternative' && currentUserTier() >= 3)
+          )
+        )
+      );
+      allow update: if isValidId(commentId) && (
+        (isAdmin() && isValidComment(incoming())) || (
+          // Yazar kendi görüş/alternatifini günde en fazla 1 kez düzenleyebilir
+          isSignedIn() &&
+          isOwner(existing().get('authorUid', '')) &&
+          isValidComment(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'alternativeDraft', 'editedAt', 'lastEditedDate', 'status']) &&
+          incoming().lastEditedDate is string &&
+          incoming().lastEditedDate.size() == 10 &&
+          incoming().lastEditedDate != existing().get('lastEditedDate', '') &&
+          (incoming().status == 'pending' || (existing().status == 'approved' && incoming().status == 'approved'))
+        ) || (
+          isSignedIn() &&
+          currentUserTier() >= 2 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['supportCount']) &&
+          incoming().supportCount == existing().supportCount + 1
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---- Votes (Tier-Attributed, Max 1 Choice Change/Day, Auto-Upgradable) ----
+    match /votes/{voteId} {
+      allow get: if isValidId(voteId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(voteId) && isValidVote(incoming()) && (
+        isAdmin() ||
+        (incoming().tier == 1) ||
+        (isSignedIn() && incoming().uid == request.auth.uid && incoming().tier <= currentUserTier())
+      );
+      allow update: if isValidId(voteId) && isValidVote(incoming()) && (
+        isAdmin() || (
+          // Tier 1 misafir kullanıcı günde en fazla 1 kez oyunu değiştirebilir
+          existing().tier == 1 &&
+          incoming().tier == 1 &&
+          incoming().itemId == existing().itemId &&
+          incoming().proposalId == existing().proposalId &&
+          incoming().deviceFingerprint == existing().deviceFingerprint &&
+          incoming().choice != existing().choice &&
+          incoming().lastChangedDate is string &&
+          incoming().lastChangedDate.size() == 10 &&
+          incoming().lastChangedDate != existing().get('lastChangedDate', '') &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['choice', 'timestamp', 'lastChangedDate', 'changeCountToday'])
+        ) || (
+          // Oturum açmış üye oyunu günde en fazla 1 kez değiştirebilir veya üst seviyeye yükseltebilir
+          isSignedIn() &&
+          incoming().itemId == existing().itemId &&
+          incoming().proposalId == existing().proposalId &&
+          (existing().get('uid', '') == request.auth.uid || existing().tier == 1) &&
+          incoming().uid == request.auth.uid &&
+          incoming().tier >= existing().tier &&
+          incoming().tier <= currentUserTier() &&
+          (
+            incoming().choice == existing().choice || (
+              incoming().lastChangedDate is string &&
+              incoming().lastChangedDate.size() == 10 &&
+              incoming().lastChangedDate != existing().get('lastChangedDate', '')
+            )
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'choice', 'tier', 'uid', 'voterToken', 'tcknHashPreview',
+            'timestamp', 'lastChangedDate', 'changeCountToday'
+          ])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+  }
+}

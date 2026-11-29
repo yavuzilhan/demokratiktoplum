@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private citizen profile containing verification tier, masked phone, and one-way SHA-256 TCKN hash (plaintext TCKN is NEVER stored).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "emailVerified": { "type": "boolean" },
+        "phoneMasked": { "type": "string", "maxLength": 32 },
+        "phoneVerified": { "type": "boolean" },
+        "tcknHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+        "tcknVerified": { "type": "boolean" },
+        "tier": { "type": "integer", "enum": [1, 2, 3, 4] },
+        "authProvider": { "type": "string", "enum": ["guest", "email", "google", "apple"] },
+        "deviceFingerprint": { "type": "string", "maxLength": 64 },
+        "ipMasked": { "type": "string", "maxLength": 45 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "fullName", "emailVerified", "phoneVerified", "tcknVerified", "tier", "deviceFingerprint"]
+    },
+    "TcknHashRecord": {
+      "title": "TcknHashRecord",
+      "description": "Global uniqueness index of SHA-256 hashed TCKN values. Stores NO plaintext TCKN.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hashPreview": { "type": "string", "maxLength": 24 },
+        "verifiedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "verifiedAt"]
+    },
+    "DeviceRegistry": {
+      "title": "DeviceRegistry",
+      "description": "Anti-spam IP+MAC registry enforcing Tier 1 (max 1 guest) and Tier 2 (max 3 email-only members) limits.",
+      "type": "object",
+      "properties": {
+        "deviceKey": { "type": "string", "maxLength": 128 },
+        "guestCount": { "type": "integer" },
+        "tier2UserIds": { "type": "array", "maxLength": 3 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["deviceKey", "guestCount", "tier2UserIds"]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Top-level participatory dossier folder containing items.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 4, "maxLength": 220 },
+        "slug": { "type": "string", "maxLength": 220 },
+        "category": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorTier": { "type": "integer", "enum": [1, 2, 3, 4] },
+        "isAuthorVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "tags": { "type": "array", "maxLength": 10 },
+        "totalVotes": { "type": "integer" },
+        "approvalRate": { "type": "integer" },
+        "itemsCount": { "type": "integer" }
+      },
+      "required": ["id", "title", "category", "summary", "authorName", "status", "createdAt"]
+    },
+    "ProposalItem": {
+      "title": "ProposalItem",
+      "description": "Individual article/clause inside a proposal folder with tier-segmented vote counters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "proposalId": { "type": "string", "maxLength": 128 },
+        "itemNumber": { "type": "integer" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 220 },
+        "content": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "submittedBy": { "type": "string", "maxLength": 120 },
+        "submitterUid": { "type": "string", "maxLength": 128 },
+        "isVerifiedSubmitter": { "type": "boolean" },
+        "votes": { "type": "object" },
+        "votesByTier": { "type": "object" },
+        "commentsCount": { "type": "integer" },
+        "alternativesCount": { "type": "integer" }
+      },
+      "required": ["id", "proposalId", "itemNumber", "title", "content", "status", "votes", "votesByTier"]
+    },
+    "ItemComment": {
+      "title": "ItemComment",
+      "description": "Citizen comment (Tier 3+) or alternative article draft (Tier 4) subject to admin moderation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "proposalId": { "type": "string", "maxLength": 128 },
+        "itemNumber": { "type": "integer" },
+        "proposalTitle": { "type": "string", "maxLength": 220 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorTier": { "type": "integer", "enum": [1, 2, 3, 4] },
+        "isVerified": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["comment", "alternative"] },
+        "text": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "alternativeDraft": { "type": "string", "maxLength": 4000 },
+        "supportCount": { "type": "integer" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] }
+      },
+      "required": ["id", "itemId", "proposalId", "authorName", "type", "text", "status"]
+    },
+    "VoteRecord": {
+      "title": "VoteRecord",
+      "description": "Single vote record attributed to a verification tier (1-4) and automatically upgraded when citizen tier rises.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "proposalId": { "type": "string", "maxLength": 128 },
+        "choice": { "type": "string", "enum": ["accept", "reject", "abstain"] },
+        "tier": { "type": "integer", "enum": [1, 2, 3, 4] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "voterToken": { "type": "string", "maxLength": 128 },
+        "ipMasked": { "type": "string", "maxLength": 45 },
+        "deviceFingerprint": { "type": "string", "maxLength": 64 },
+        "tcknHashPreview": { "type": "string", "maxLength": 24 },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "itemId", "proposalId", "choice", "tier", "voterToken", "deviceFingerprint", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user verification profiles (owner or admin read/write only)."
+    },
+    "/tckn_hashes/{hashId}": {
+      "schema": { "$ref": "#/entities/TcknHashRecord" },
+      "description": "One-way SHA-256 TCKN hash registry for uniqueness enforcement."
+    },
+    "/device_registry/{deviceKey}": {
+      "schema": { "$ref": "#/entities/DeviceRegistry" },
+      "description": "IP+MAC anti-spam quota tracker for Tier 1 (max 1) and Tier 2 (max 3)."
+    },
+    "/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Publicly readable approved proposals; Tier 4 users create pending proposals."
+    },
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/ProposalItem" },
+      "description": "Proposal articles with tier-segmented vote counters."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ItemComment" },
+      "description": "Approved comments (Tier 3+) and alternative drafts (Tier 4)."
+    },
+    "/votes/{voteId}": {
+      "schema": { "$ref": "#/entities/VoteRecord" },
+      "description": "Individual vote records keyed by voter/item for deduplication and automatic tier upgrades."
+    },
+    "/settings/{docId}": {
+      "description": "Single-document platform constants and categories (settings/app_config), publicly readable and admin-editable."
+    }
+  }
+}

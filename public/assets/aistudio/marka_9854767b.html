@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marka Rehberi — demokratiktoplum</title>
+<meta name="description" content="demokratiktoplum terazi markı: konstrüksiyon, kullanım, palet.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%23166B45' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M16 6.6v18'/%3E%3Cpath d='M6.5 9.4h19'/%3E%3Cpath d='M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2'/%3E%3Cpath d='M2.6 15.6a3.9 3.9 0 0 0 7.8 0'/%3E%3Cpath d='M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2'/%3E%3Cpath d='M21.6 15.6a3.9 3.9 0 0 0 7.8 0'/%3E%3Cpath d='M11 24.6h10'/%3E%3C/g%3E%3Ccircle cx='16' cy='4.2' r='2' fill='%231D3F7A'/%3E%3C/svg%3E">
+<script>(function(){try{if(localStorage.getItem('dt-theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}})();</script>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .sheet{padding:56px 0 80px}
+  .lockup{display:flex;align-items:center;gap:26px;flex-wrap:wrap}
+  .lockup .big{width:132px;height:132px;color:var(--ink);flex:none}
+  .lockup .big svg{width:100%;height:100%}
+  .lockup h1{font-size:clamp(30px,4.6vw,46px);font-weight:680;letter-spacing:-.032em}
+  .lockup h1 em{font-style:normal;color:var(--ink-3);font-weight:500}
+  .lockup p{margin-top:10px;font-size:15px;color:var(--ink-2);max-width:52ch;line-height:1.62}
+  .sheet h2{margin:56px 0 6px;font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+  .sheet h2 + p{font-size:13.6px;color:var(--ink-3);max-width:64ch}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}
+  .tile{border-radius:16px;border:1px solid var(--line);padding:34px 18px 16px;display:flex;flex-direction:column;align-items:center;gap:16px;min-height:150px;justify-content:center}
+  .tile .m{width:56px;height:56px}
+  .tile .m svg{width:100%;height:100%}
+  .tile small{font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:650;opacity:.65}
+  .tile-light{background:var(--surface);color:var(--ink)}
+  .tile-dark{background:var(--ink);color:var(--bg);border-color:transparent}
+  .tile-mono{background:var(--surface-3);color:var(--ink-2)}
+  .tile-accent{background:var(--accent);color:#fff;border-color:transparent}
+  .tile-accent .finial{fill:#fff}
+  .construct{margin-top:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:26px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:34px;align-items:center}
+  .construct svg{width:100%;height:auto}
+  .construct .g{stroke:var(--second);stroke-width:.35;stroke-dasharray:1.6 1.6;fill:none;opacity:.85}
+  .construct .note{font-size:13.4px;line-height:1.7;color:var(--ink-2)}
+  .construct .note b{color:var(--ink)}
+  .construct .note ul{margin:10px 0 0;padding-left:18px;display:grid;gap:6px}
+  .sizes{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap;margin-top:18px;padding:26px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+  .sizes figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--ink)}
+  .sizes figure svg{display:block}
+  .sizes figcaption{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+  .clear{display:flex;align-items:center;gap:14px}
+  .clear .box{position:relative;padding:22px;border:1.5px dashed var(--second-line);border-radius:12px;color:var(--ink)}
+  .clear .box svg{width:56px;height:56px;display:block}
+  .clear .box span{position:absolute;font-size:10px;color:var(--second-ink);font-weight:700}
+  .clear .box .t{top:5px;left:50%;transform:translateX(-50%)}
+  .clear .box .l{left:7px;top:50%;transform:translateY(-50%)}
+  .pal{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+  .sw{border:1px solid var(--line);border-radius:13px;overflow:hidden;width:150px;background:var(--surface)}
+  .sw i{display:block;height:64px}
+  .sw div{padding:10px 12px}
+  .sw b{display:block;font-size:12.6px;font-weight:650}
+  .sw code{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+  .misuse{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+  .mu{position:relative;border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:30px;display:flex;align-items:center;justify-content:center;min-height:130px;color:var(--ink)}
+  .mu svg{width:54px;height:54px}
+  .mu::after{content:"";position:absolute;inset:10px;border-radius:10px;background:linear-gradient(to top right,transparent 47%,var(--red) 47%,var(--red) 53%,transparent 53%);opacity:.75;pointer-events:none}
+  .mu span{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--red)}
+  .mu-stretch svg{transform:scaleX(1.45)}
+  .mu-rot svg{transform:rotate(16deg)}
+  .mu-hue svg{filter:hue-rotate(150deg) saturate(2.4)}
+  .favrow{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:18px}
+  .fav{display:inline-flex;align-items:center;gap:10px;border-radius:10px;padding:8px 14px 8px 8px;font-size:12.5px;border:1px solid var(--line)}
+  .fav-l{background:var(--surface);color:var(--ink-2)}
+  .fav-d{background:var(--ink);color:var(--bg);border-color:transparent}
+  .fav i{width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center}
+  .fav-l i{background:#EDEDE7}
+  .fav-d i{background:#22262B}
+  .fav i svg{width:17px;height:17px}
+  @media (max-width:900px){ .tiles{grid-template-columns:repeat(2,1fr)} .construct{grid-template-columns:1fr} .misuse{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<a class="skip" href="#icerik">İçeriğe geç</a>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="index.html" aria-label="demokratiktoplum ana sayfa">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg></span>
+      <span>demokratik<em>toplum</em></span>
+    </a>
+    <nav class="nav-links" aria-label="Ana menü">
+      <a class="nav-link" href="index.html">Dosyalar</a>
+      <a class="nav-link" href="yonetim.html">Yönetim</a>
+    </nav>
+    <a class="btn btn-primary" href="index.html">Arşive dön</a>
+  </div>
+</header>
+
+<main id="icerik" class="sheet">
+  <div class="wrap">
+
+    <div class="lockup reveal in">
+      <span class="big" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none" style="fill:var(--accent)"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg></span>
+      <div>
+        <h1>demokratik<em>toplum</em></h1>
+        <p>Markanın kalbi <b>terazi</b>: iki kefesiyle eşitliği, dik duruşuyla tarafsızlığı, tepesindeki tek nokta ile <b>bir kişi, bir oy</b> ilkesini anlatır. Gövde mürekkep, çekül noktası kararın yeşilidir.</p>
+      </div>
+    </div>
+
+    <h2>1 · Kullanım yüzeyleri</h2>
+    <p>Mark dört yüzeyde yaşar: açık, koyu, mono ve aksan zemin. Çekül noktası aksan zeminde beyaza döner.</p>
+    <div class="tiles">
+      <div class="tile tile-light"><span class="m"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none" style="fill:var(--accent)"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg></span><small>Açık zemin</small></div>
+      <div class="tile tile-dark"><span class="m"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none" style="fill:#5CC08D"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg></span><small>Koyu zemin</small></div>
+      <div class="tile tile-mono"><span class="m"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="4.2" r="1.7" stroke="none" fill="currentColor"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg></span><small>Tek renk</small></div>
+      <div class="tile tile-accent"><span class="m"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg></span><small>Aksan zemin</small></div>
+    </div>
+
+    <h2>2 · Konstrüksiyon</h2>
+    <p>Mark 32 birimlik karede çizilir; tüm ölçüler merkez ekseninden türetilir.</p>
+    <div class="construct">
+      <svg viewBox="-2 -2 36 36" aria-label="Mark konstrüksiyon çizimi">
+        <g class="g">
+          <path d="M16 -1v34"/><path d="M-1 9.4h34"/><path d="M-1 15.6h34"/><path d="M-1 24.6h34"/>
+          <circle cx="6.5" cy="15.6" r="3.9"/><circle cx="25.5" cy="15.6" r="3.9"/><circle cx="16" cy="4.2" r="1.7"/>
+        </g>
+        <g stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <path d="M16 6.6v18"/><path d="M6.5 9.4h19"/>
+          <path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/>
+          <path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/>
+          <path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/>
+        </g>
+        <circle cx="16" cy="4.2" r="1.7" style="fill:var(--accent)"/>
+      </svg>
+      <div class="note">
+        <b>Geometri:</b>
+        <ul>
+          <li><b>Denge kirişi</b> y = 9.4'te; iki kefe merkeze eşit uzaklıkta (x = 6.5 ve 25.5).</li>
+          <li><b>Kefeler</b> yarıçapı 3.9 olan yarım dairelerdir — aynı yay, iki tarafta: eşitlik.</li>
+          <li><b>Çekül noktası</b> (r = 1.7) tepededir ve tek aksan rengi taşır: bir kişi, bir oy.</li>
+          <li><b>Kaide</b> iki kademelidir (y = 24.6 / 27.6): kurumun zemini.</li>
+          <li>Çizgi kalınlığı 2 birim, uçlar yuvarlaktır; 16 px altında kaide kademesi düşer.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>3 · Temiz alan ve minimum boyut</h2>
+    <p>Temiz alan, çekül noktasının çapı (x) kadar her yöndedir. Dijitalde minimum 16 px, baskıda 8 mm.</p>
+    <div class="sizes">
+      <div class="clear">
+        <span class="box"><span class="t">x</span><span class="l">x</span><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none" style="fill:var(--accent)"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg></span>
+      </div>
+      <figure><svg width="64" height="64" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none" style="fill:var(--accent)"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg><figcaption>64 px</figcaption></figure>
+      <figure><svg width="40" height="40" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="1.7" stroke="none" style="fill:var(--accent)"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/><path d="M13.4 27.6h5.2"/></svg><figcaption>40 px</figcaption></figure>
+      <figure><svg width="24" height="24" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="2" stroke="none" style="fill:var(--accent)"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/></svg><figcaption>24 px · sade</figcaption></figure>
+      <figure><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="2.6" stroke="none" style="fill:var(--accent)"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/></svg><figcaption>16 px · favicon</figcaption></figure>
+    </div>
+
+    <h2>4 · Palet</h2>
+    <p>Mark iki renklidir: gövde mürekkep, çekül noktası birinci renk. Kurum sesi ikinci renkte kalır.</p>
+    <div class="pal">
+      <div class="sw"><i style="background:#166B45"></i><div><b>Karar yeşili</b><code>#166B45 · --accent</code></div></div>
+      <div class="sw"><i style="background:#1D3F7A"></i><div><b>Kurum laciverti</b><code>#1D3F7A · --second</code></div></div>
+      <div class="sw"><i style="background:#141614"></i><div><b>Mürekkep</b><code>#141614 · --ink</code></div></div>
+      <div class="sw"><i style="background:#F7F7F4;border-bottom:1px solid var(--line)"></i><div><b>Kâğıt</b><code>#F7F7F4 · --bg</code></div></div>
+      <div class="sw"><i style="background:#AC2F3E"></i><div><b>Red oyu</b><code>#AC2F3E · --red</code></div></div>
+    </div>
+
+    <h2>5 · Yapma</h2>
+    <p>Markı bükmek, döndürmek veya palet dışı renge sokmak terazinin dengesini bozar.</p>
+    <div class="misuse">
+      <div class="mu mu-stretch"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="4.2" r="1.7" stroke="none" fill="currentColor"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/></svg><span>Yatay çekme</span></div>
+      <div class="mu mu-rot"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="4.2" r="1.7" stroke="none" fill="currentColor"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/></svg><span>Döndürme</span></div>
+      <div class="mu mu-hue"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="4.2" r="1.7" stroke="none" fill="currentColor"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/></svg><span>Palet dışı renk</span></div>
+    </div>
+
+    <h2>6 · Favicon / sekme</h2>
+    <p>Sekmede mark sadeleşir: kaide kademesi düşer, çizgi kalınlaşır; açık ve koyu sekmede okunur.</p>
+    <div class="favrow">
+      <span class="fav fav-l"><i><svg viewBox="0 0 32 32" fill="none" stroke="#166B45" stroke-width="2.4" stroke-linecap="round"><circle cx="16" cy="4.2" r="2" fill="#1D3F7A"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/></svg></i> demokratiktoplum — arşiv</span>
+      <span class="fav fav-d"><i><svg viewBox="0 0 32 32" fill="none" stroke="#5CC08D" stroke-width="2.4" stroke-linecap="round"><circle cx="16" cy="4.2" r="2" fill="#8FB0E8"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/></svg></i> demokratiktoplum — koyu sekme</span>
+    </div>
+
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-in">
+    <span class="brand-sm">
+      <span class="mark mark-sm" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle class="finial" cx="16" cy="4.2" r="2" stroke="none"/><path d="M16 6.6v18"/><path d="M6.5 9.4h19"/><path d="M6.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M2.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M25.5 9.4l-3.1 6.2m3.1-6.2l3.1 6.2"/><path d="M21.6 15.6a3.9 3.9 0 0 0 7.8 0"/><path d="M11 24.6h10"/></svg></span>
+      demokratik<em>toplum</em>
+    </span>
+    <span class="sep">·</span>
+    <span>Marka Rehberi · v1</span>
+    <nav aria-label="Alt menü">
+      <a href="index.html">Arşive dön</a>
+      <a href="assets/logo.svg">logo.svg</a>
+      <a href="assets/logo-inverse.svg">logo-inverse.svg</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

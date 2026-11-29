@@ -1,0 +1,6 @@
+{
+  "name": "Demokratik Toplum",
+  "description": "Toplumsal katılım, anayasa ve yasa maddelerini oylama, alternatif öneri sunma ve şeffaf denetim platformu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -346,9 +346,11 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Lazy-load: Yalnızca kullanıcı bir klasörü açtığında o klasörün maddelerini ve yorumlarını oku (oturum başına 1 kez)
+  // Lazy-load: Yalnızca kullanıcı bir öneri klasörünü açtığında o klasörün maddelerini ve yorumlarını oku (oturum başına 1 kez)
   useEffect(() => {
     if (!selectedProposalId) return;
+    const selectedObj = proposals.find((p) => p.id === selectedProposalId);
+    if (selectedObj?.kind === 'poll') return;
     if (firestoreState === 'offline' || firestoreState === 'rules_pending') return;
     if (fetchedProposalIdsRef.current.has(selectedProposalId)) return;
 
@@ -1953,9 +1955,8 @@ export default function App() {
         ) : currentSelectedProposal ? (
           currentSelectedProposal.kind === 'poll' ? (
             <PollDetail
-              proposal={currentSelectedProposal}
+              poll={currentSelectedProposal}
               citizen={citizen}
-              appSettings={appSettings}
               userVote={userVotesMap[`poll_${currentSelectedProposal.id}`]}
               onBack={() => setSelectedProposalId(null)}
               onVotePoll={handleVotePoll}
@@ -2155,9 +2156,52 @@ export default function App() {
                   contentKindFilter === 'all' && (() => {
                     const isFeaturedPoll = featuredProposal.kind === 'poll';
                     const featuredOptions = featuredProposal.pollOptions || [];
-                    const previewOptions = [...featuredOptions]
-                      .sort((a, b) => b.votes - a.votes)
-                      .slice(0, 4);
+                    const sortedPollOptions = [...featuredOptions].sort((a, b) => b.votes - a.votes);
+                    const previewOptions = sortedPollOptions.slice(0, 4);
+                    const otherPollOptions = sortedPollOptions.slice(4);
+                    const otherPollVotes = otherPollOptions.reduce((sum, o) => sum + o.votes, 0);
+                    const pollTotalVotes =
+                      featuredProposal.totalVotes > 0
+                        ? featuredProposal.totalVotes
+                        : sortedPollOptions.reduce((sum, o) => sum + o.votes, 0);
+
+                    const formatPollPct = (votesCount: number) => {
+                      if (pollTotalVotes <= 0 || votesCount <= 0) return '%0';
+                      const raw = (votesCount / pollTotalVotes) * 100;
+                      if (raw >= 10 || Math.abs(raw - Math.round(raw)) < 0.05) {
+                        return `%${Math.round(raw)}`;
+                      }
+                      return `%${raw.toFixed(1)}`;
+                    };
+
+                    const donutSegments = [
+                      ...previewOptions.map((opt) => ({
+                        id: opt.id,
+                        label: opt.shortName || opt.label,
+                        color: opt.color || '#166B45',
+                        votes: opt.votes,
+                        pct: pollTotalVotes > 0 ? (opt.votes / pollTotalVotes) * 100 : 0,
+                        isOther: false,
+                      })),
+                      ...(otherPollOptions.length > 0
+                        ? [
+                            {
+                              id: '__other__',
+                              label: 'Diğer',
+                              color: '#94A3B8',
+                              votes: otherPollVotes,
+                              pct: pollTotalVotes > 0 ? (otherPollVotes / pollTotalVotes) * 100 : 0,
+                              isOther: true,
+                            },
+                          ]
+                        : []),
+                    ];
+
+                    const pollDonutRadius = 46;
+                    const pollDonutCircumference = 2 * Math.PI * pollDonutRadius;
+                    const activeDonutSlices = donutSegments.filter((seg) => seg.votes > 0);
+                    let cumulativeArc = 0;
+                    const leadingSegment = previewOptions[0];
 
                     return (
                       <div
@@ -2171,7 +2215,11 @@ export default function App() {
                               'linear-gradient(115deg, var(--color-accent) 0%, transparent 56%)',
                           }}
                         />
-                        <div className="relative p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-[1fr_200px] gap-4 sm:gap-7 items-center">
+                        <div
+                          className={`relative p-4 sm:p-8 grid grid-cols-1 gap-4 sm:gap-7 items-center ${
+                            isFeaturedPoll ? 'lg:grid-cols-[1fr_320px]' : 'lg:grid-cols-[1fr_200px]'
+                          }`}
+                        >
                           <div className="space-y-3 sm:space-y-3.5 min-w-0">
                             <div className="flex items-start justify-between gap-3">
                               <div className="flex items-start sm:items-center gap-3 min-w-0">
@@ -2210,18 +2258,18 @@ export default function App() {
                                   style={{ color: 'var(--color-accent-secondary-text)' }}
                                 >
                                   {isFeaturedPoll
-                                    ? featuredProposal.totalVotes > 0
-                                      ? `%${featuredProposal.approvalRate}`
+                                    ? pollTotalVotes > 0
+                                      ? formatPollPct(leadingSegment?.votes || 0)
                                       : featuredOptions.length
                                     : `%${featuredProposal.approvalRate}`}
                                 </span>
                                 <span
-                                  className="text-[9px] font-bold uppercase tracking-wider mt-0.5 opacity-80"
+                                  className="text-[9px] font-bold uppercase tracking-wider mt-0.5 opacity-80 truncate max-w-[48px]"
                                   style={{ color: 'var(--color-accent-secondary-text)' }}
                                 >
                                   {isFeaturedPoll
-                                    ? featuredProposal.totalVotes > 0
-                                      ? 'Lider'
+                                    ? pollTotalVotes > 0
+                                      ? leadingSegment?.shortName || 'Lider'
                                       : 'Şık'
                                     : 'Kabul'}
                                 </span>
@@ -2233,33 +2281,59 @@ export default function App() {
                             </p>
 
                             {isFeaturedPoll && previewOptions.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                                {previewOptions.map((opt) => (
-                                  <div
-                                    key={opt.id}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[11px] font-semibold text-[var(--color-text-primary)]"
-                                  >
-                                    <PartyLogo
-                                      logoId={opt.logoId}
-                                      logoUrl={opt.logoUrl}
-                                      shortName={opt.shortName || opt.label}
-                                      color={opt.color || '#166B45'}
-                                      size={20}
-                                    />
-                                    <span className="truncate max-w-[115px]">
-                                      {opt.shortName || opt.label}
-                                    </span>
-                                    {featuredProposal.totalVotes > 0 && (
-                                      <span className="text-[10.5px] font-bold text-[var(--color-accent-secondary-text)] tabular-nums">
-                                        %{Math.round((opt.votes / featuredProposal.totalVotes) * 100)}
+                              <div className="space-y-2.5">
+                                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                  {previewOptions.map((opt) => (
+                                    <div
+                                      key={opt.id}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[11px] font-semibold text-[var(--color-text-primary)]"
+                                    >
+                                      <PartyLogo
+                                        logoId={opt.logoId}
+                                        logoUrl={opt.logoUrl}
+                                        shortName={opt.shortName}
+                                        label={opt.label}
+                                        color={opt.color || '#166B45'}
+                                        size={20}
+                                      />
+                                      <span className="truncate max-w-[115px]">
+                                        {opt.shortName || opt.label}
                                       </span>
-                                    )}
+                                      {pollTotalVotes > 0 && (
+                                        <span className="text-[10.5px] font-bold text-[var(--color-accent-secondary-text)] tabular-nums">
+                                          {formatPollPct(opt.votes)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
+                                  {otherPollOptions.length > 0 && (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/70 text-[11px] font-semibold text-[var(--color-text-muted)]">
+                                      <span
+                                        className="w-2 h-2 rounded-full shrink-0"
+                                        style={{ backgroundColor: '#94A3B8' }}
+                                      />
+                                      <span>
+                                        Diğer ({otherPollOptions.length})
+                                        {pollTotalVotes > 0 ? ` · ${formatPollPct(otherPollVotes)}` : ''}
+                                      </span>
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Mobile Stacked Distribution Bar (< lg) */}
+                                {pollTotalVotes > 0 && (
+                                  <div className="lg:hidden w-full h-2 rounded-full overflow-hidden flex bg-[var(--color-surface-subtle)] border border-[var(--color-border)]/50">
+                                    {activeDonutSlices.map((seg) => (
+                                      <div
+                                        key={seg.id}
+                                        style={{
+                                          width: `${Math.max(2, seg.pct)}%`,
+                                          backgroundColor: seg.color,
+                                        }}
+                                        title={`${seg.label}: ${formatPollPct(seg.votes)}`}
+                                      />
+                                    ))}
                                   </div>
-                                ))}
-                                {featuredOptions.length > previewOptions.length && (
-                                  <span className="text-[11px] font-semibold text-[var(--color-text-muted)] px-1">
-                                    +{featuredOptions.length - previewOptions.length} parti daha
-                                  </span>
                                 )}
                               </div>
                             )}
@@ -2288,9 +2362,9 @@ export default function App() {
                               </button>
                               <span className="text-[11.5px] sm:text-xs text-[var(--color-text-muted)] tabular-nums">
                                 {isFeaturedPoll
-                                  ? `${featuredOptions.length} seçenek · ${featuredProposal.totalVotes.toLocaleString('tr-TR')} oy`
+                                  ? `${featuredOptions.length} seçenek · ${pollTotalVotes.toLocaleString('tr-TR')} oy`
                                   : `${featuredProposal.itemsCount} madde · ${featuredProposal.totalVotes.toLocaleString('tr-TR')} oy`}
-                                {(!isFeaturedPoll || featuredProposal.totalVotes > 0) && (
+                                {(!isFeaturedPoll || pollTotalVotes > 0) && (
                                   <>
                                     {' · '}
                                     <strong style={{ color: 'var(--color-accent-secondary-text)' }}>
@@ -2302,52 +2376,157 @@ export default function App() {
                             </div>
                           </div>
 
-                          {/* Circular SVG Gauge (Desktop lg+) */}
-                          <div className="hidden lg:flex flex-col items-center">
-                            <div className="relative w-40 h-40">
-                              <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
-                                <circle
-                                  cx="60"
-                                  cy="60"
-                                  r="54"
-                                  fill="none"
-                                  stroke="var(--color-surface-subtle)"
-                                  strokeWidth="10"
-                                />
-                                <circle
-                                  cx="60"
-                                  cy="60"
-                                  r="54"
-                                  fill="none"
-                                  stroke="var(--color-accent-secondary-solid)"
-                                  strokeWidth="10"
-                                  strokeLinecap="round"
-                                  strokeDasharray={`${
-                                    isFeaturedPoll && featuredProposal.totalVotes === 0
-                                      ? gaugeCircumference * 0.25
-                                      : featuredDash
-                                  } ${gaugeCircumference}`}
-                                  className="transition-all duration-700"
-                                />
-                              </svg>
-                              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-                                <span className="font-heading text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-                                  {isFeaturedPoll
-                                    ? featuredProposal.totalVotes > 0
-                                      ? `%${featuredProposal.approvalRate}`
-                                      : featuredOptions.length
-                                    : `%${featuredProposal.approvalRate}`}
-                                </span>
-                                <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
-                                  {isFeaturedPoll
-                                    ? featuredProposal.totalVotes > 0
-                                      ? 'Önde Gelen'
-                                      : 'Aktif Parti'
-                                    : 'Ortalama Kabul'}
-                                </span>
+                          {/* Right Visual Gauge: Multi-Segment Poll Donut (Top 4 + Diğer) OR Proposal Approval Ring */}
+                          {isFeaturedPoll ? (
+                            <div className="hidden lg:flex items-center gap-5 lg:border-l lg:border-[var(--color-border)] lg:pl-6">
+                              {/* Multi-Segment SVG Donut */}
+                              <div className="relative w-[132px] h-[132px] shrink-0">
+                                <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+                                  <circle
+                                    cx="60"
+                                    cy="60"
+                                    r={pollDonutRadius}
+                                    fill="none"
+                                    stroke="var(--color-surface-subtle)"
+                                    strokeWidth="12"
+                                  />
+                                  {activeDonutSlices.length === 0 ? (
+                                    <circle
+                                      cx="60"
+                                      cy="60"
+                                      r={pollDonutRadius}
+                                      fill="none"
+                                      stroke="var(--color-accent-secondary-solid)"
+                                      strokeWidth="12"
+                                      strokeDasharray="6 6"
+                                      opacity="0.35"
+                                    />
+                                  ) : activeDonutSlices.length === 1 ? (
+                                    <circle
+                                      cx="60"
+                                      cy="60"
+                                      r={pollDonutRadius}
+                                      fill="none"
+                                      stroke={activeDonutSlices[0].color}
+                                      strokeWidth="12"
+                                      className="transition-all duration-700"
+                                    />
+                                  ) : (
+                                    activeDonutSlices.map((seg) => {
+                                      const rawLen =
+                                        (seg.votes / pollTotalVotes) * pollDonutCircumference;
+                                      const visibleLen = Math.max(2.5, rawLen - 2.6);
+                                      const dashOffset = -cumulativeArc;
+                                      cumulativeArc += rawLen;
+                                      return (
+                                        <circle
+                                          key={seg.id}
+                                          cx="60"
+                                          cy="60"
+                                          r={pollDonutRadius}
+                                          fill="none"
+                                          stroke={seg.color}
+                                          strokeWidth="12"
+                                          strokeLinecap="butt"
+                                          strokeDasharray={`${visibleLen} ${
+                                            pollDonutCircumference - visibleLen
+                                          }`}
+                                          strokeDashoffset={dashOffset}
+                                          className="transition-all duration-700"
+                                        />
+                                      );
+                                    })
+                                  )}
+                                </svg>
+                                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                                  <span className="font-heading text-[22px] font-bold text-[var(--color-text-primary)] leading-none tabular-nums">
+                                    {pollTotalVotes > 0
+                                      ? formatPollPct(leadingSegment?.votes || 0)
+                                      : featuredOptions.length}
+                                  </span>
+                                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] mt-1 truncate max-w-[78px]">
+                                    {pollTotalVotes > 0
+                                      ? leadingSegment?.shortName || 'Lider'
+                                      : 'Aktif Parti'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Compact Top 4 + Diğer Breakdown Legend */}
+                              <div className="flex-1 min-w-0 space-y-2">
+                                <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
+                                  İlk 4 ve Diğer
+                                </div>
+                                <div className="space-y-1.5">
+                                  {donutSegments.map((seg) => (
+                                    <div
+                                      key={seg.id}
+                                      className="flex items-center justify-between gap-2 text-xs"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                                          style={{ backgroundColor: seg.color }}
+                                        />
+                                        <span
+                                          className={`truncate ${
+                                            seg.isOther
+                                              ? 'text-[var(--color-text-muted)] font-medium'
+                                              : 'text-[var(--color-text-primary)] font-semibold'
+                                          }`}
+                                        >
+                                          {seg.label}
+                                        </span>
+                                      </div>
+                                      <span
+                                        className={`tabular-nums shrink-0 font-bold ${
+                                          seg.votes > 0
+                                            ? 'text-[var(--color-text-primary)]'
+                                            : 'text-[var(--color-text-muted)]'
+                                        }`}
+                                      >
+                                        {formatPollPct(seg.votes)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
                               </div>
                             </div>
-                          </div>
+                          ) : (
+                            <div className="hidden lg:flex flex-col items-center">
+                              <div className="relative w-40 h-40">
+                                <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+                                  <circle
+                                    cx="60"
+                                    cy="60"
+                                    r="54"
+                                    fill="none"
+                                    stroke="var(--color-surface-subtle)"
+                                    strokeWidth="10"
+                                  />
+                                  <circle
+                                    cx="60"
+                                    cy="60"
+                                    r="54"
+                                    fill="none"
+                                    stroke="var(--color-accent-secondary-solid)"
+                                    strokeWidth="10"
+                                    strokeLinecap="round"
+                                    strokeDasharray={`${featuredDash} ${gaugeCircumference}`}
+                                    className="transition-all duration-700"
+                                  />
+                                </svg>
+                                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                                  <span className="font-heading text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
+                                    %{featuredProposal.approvalRate}
+                                  </span>
+                                  <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
+                                    Ortalama Kabul
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );

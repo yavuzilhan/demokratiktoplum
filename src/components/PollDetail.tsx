@@ -63,7 +63,7 @@ export const PollDetail: React.FC<PollDetailProps> = ({
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [showTrustDetails, setShowTrustDetails] = useState(false);
 
-  const options = poll.pollOptions || [];
+  const options = Array.isArray(poll?.pollOptions) ? poll.pollOptions : [];
 
   // Aggregate tier counts across all options
   const tierTotals = useMemo(() => {
@@ -147,6 +147,8 @@ export const PollDetail: React.FC<PollDetailProps> = ({
       setVotingOptionId(null);
     }
   };
+
+  if (!poll) return null;
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-7 py-3 sm:py-8 space-y-4 sm:space-y-6">
@@ -262,7 +264,7 @@ export const PollDetail: React.FC<PollDetailProps> = ({
                 <strong className="text-[var(--color-text-primary)]">
                   {userSelectedOption.label}
                 </strong>{' '}
-                ({TIER_META[userVote?.tier || citizen.tier].shortLabel})
+                ({(TIER_META[userVote?.tier || citizen.tier] || TIER_META[1]).shortLabel})
               </span>
             </div>
           ) : (

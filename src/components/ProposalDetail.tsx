@@ -19,6 +19,7 @@ import {
   Save,
   X,
   Clock,
+  List,
 } from 'lucide-react';
 import {
   AppSettings,
@@ -91,6 +92,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
   const [quickFilter, setQuickFilter] = useState<ItemQuickFilter>('all');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [isMetaOpen, setIsMetaOpen] = useState(false);
+  const [isMobileIndexOpen, setIsMobileIndexOpen] = useState(false);
   const [trustFilter, setTrustFilter] = useState<VoteTrustFilter>('all');
   const clauseSectionRef = useRef<HTMLElement | null>(null);
 
@@ -197,6 +199,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
   const handleSelectItem = (itemId: string, scrollOnMobile = false) => {
     setSelectedItemId(itemId);
     setIsComposerOpen(false);
+    setIsMobileIndexOpen(false);
     if (scrollOnMobile && typeof window !== 'undefined' && window.innerWidth < 1024) {
       window.requestAnimationFrame(() => {
         clauseSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -379,208 +382,251 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
   const activeNetScore = activeFilteredVotes.accept - activeFilteredVotes.reject;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-7 py-4 sm:py-8 space-y-4 sm:space-y-6">
-      {/* Breadcrumb & Dossier Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+    <div className="max-w-6xl mx-auto px-4 sm:px-7 pb-6 md:py-8 space-y-4 sm:space-y-6">
+      {/* Compact Native Top Bar on Mobile / Editorial Breadcrumb Bar on Desktop */}
+      <div className="sticky top-0 z-30 -mx-4 px-4 py-2.5 bg-[var(--color-bg)]/95 backdrop-blur-md border-b border-[var(--color-border)] md:static md:mx-0 md:px-0 md:py-0 md:bg-transparent md:border-b-0 flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)] min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 py-1 font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-accent-text)] transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[36px] md:min-h-0 py-1 pr-1 font-semibold text-[var(--color-text-primary)] md:text-[var(--color-text-secondary)] hover:text-[var(--color-accent-text)] transition-colors cursor-pointer shrink-0"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-4 h-4 md:w-3.5 md:h-3.5" />
             <span>Dosyalar</span>
           </button>
-          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
           <span className="truncate hidden sm:inline">{proposal.category}</span>
-          <ChevronRight className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 hidden sm:inline opacity-60" />
           <span className="text-[var(--color-text-primary)] font-medium truncate">
             {proposal.title}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end relative">
+        <button
+          type="button"
+          onClick={() => {
+            if (!isAdmin && citizen.tier < 4) {
+              onOpenVerification();
+            } else {
+              onOpenAddItem(proposal.id);
+            }
+          }}
+          className="memleket-btn-primary px-3 sm:px-3.5 h-9 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+          title={
+            !isAdmin && citizen.tier < 4
+              ? 'Yeni madde eklemek için Seviye 4 (TCKN SHA-256) doğrulaması gereklidir'
+              : 'Klasöre yeni madde ekle'
+          }
+        >
+          {!isAdmin && citizen.tier < 4 ? (
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>Madde Ekle</span>
+        </button>
+      </div>
+
+      {/* LAYER 1: Visually Distinct Navy-Tinted Dossier Header Card + Collapsible Künye Grid */}
+      <div
+        className="rounded-2xl border border-[var(--color-accent-border)] overflow-hidden"
+        style={{
+          background:
+            'linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 68%, var(--color-surface)) 0%, var(--color-surface) 100%)',
+        }}
+      >
+        <div className="p-4 sm:p-5 flex items-start gap-3 sm:gap-4">
+          <div className="pt-0.5 sm:pt-1 shrink-0">
+            <FolderIcon itemsCount={proposal.itemsCount} isOpen={true} size="lg" />
+          </div>
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] sm:text-xs tabular-nums">
+              <span className="font-bold" style={{ color: 'var(--color-accent-text)' }}>
+                {proposal.category}
+              </span>
+              <span className="text-[var(--color-text-muted)]">·</span>
+              <span className="text-[var(--color-text-secondary)]">
+                <strong>{proposalItems.length}</strong> Madde
+              </span>
+              <span className="text-[var(--color-text-muted)]">·</span>
+              <span className="text-[var(--color-text-secondary)]">
+                <strong>{proposal.totalVotes.toLocaleString('tr-TR')}</strong> Oy
+              </span>
+              <span className="text-[var(--color-text-muted)]">·</span>
+              <span
+                className="font-semibold"
+                style={{ color: 'var(--color-accent-secondary-text)' }}
+              >
+                %{proposal.approvalRate} Kabul
+              </span>
+            </div>
+
+            <h1 className="font-heading font-bold text-lg sm:text-2xl lg:text-3xl text-[var(--color-text-primary)] leading-tight">
+              {proposal.title}
+            </h1>
+          </div>
+        </div>
+
+        {/* Collapsible Dossier Metadata Grid (Dosya Künyesi) */}
+        <div className="border-t border-[var(--color-accent-border)]/70 bg-[var(--color-surface)]/80">
           <button
             type="button"
             onClick={() => setIsMetaOpen((prev) => !prev)}
-            className="memleket-btn-outline flex-1 sm:flex-initial justify-center px-3 h-10 sm:h-9 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            aria-expanded={isMetaOpen}
+            className="w-full px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--color-accent-text)] hover:bg-[var(--color-accent)]/40 transition-colors cursor-pointer"
           >
-            <Info className="w-3.5 h-3.5 shrink-0" />
-            <span>Dosya Künyesi</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5 shrink-0" />
+              <span>Dosya Künyesi ve Özeti</span>
+            </span>
             <ChevronDown
-              className={`w-3.5 h-3.5 shrink-0 transition-transform ${isMetaOpen ? 'rotate-180' : ''}`}
+              className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                isMetaOpen ? 'rotate-180' : ''
+              }`}
             />
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (!isAdmin && citizen.tier < 4) {
-                onOpenVerification();
-              } else {
-                onOpenAddItem(proposal.id);
-              }
-            }}
-            className="memleket-btn-primary flex-1 sm:flex-initial justify-center px-3.5 h-10 sm:h-9 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            title={
-              !isAdmin && citizen.tier < 4
-                ? 'Yeni madde eklemek için Seviye 4 (TCKN SHA-256) doğrulaması gereklidir'
-                : 'Klasöre yeni madde ekle'
-            }
-          >
-            {!isAdmin && citizen.tier < 4 ? (
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>Madde Ekle</span>
-          </button>
-
-          {/* Künye Popover (Viewport-safe on narrow mobile screens) */}
           {isMetaOpen && (
-            <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+8px)] w-[min(320px,calc(100vw-32px))] max-h-[70dvh] overflow-y-auto bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl shadow-xl p-4 z-30 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  Dosya Künyesi
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsMetaOpen(false)}
-                  className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
-                  aria-label="Künyeyi kapat"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+            <div className="px-4 sm:px-5 pb-4 pt-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] space-y-3">
+              <p className="text-xs sm:text-[13px] text-[var(--color-text-secondary)] leading-relaxed">
                 {proposal.description}
               </p>
-              <dl className="grid grid-cols-2 gap-y-2 text-xs border-t border-[var(--color-border)] pt-3">
-                <dt className="text-[var(--color-text-muted)]">Hazırlayan</dt>
-                <dd className="text-right font-medium text-[var(--color-text-primary)] truncate">
-                  {proposal.authorName}
-                </dd>
-                <dt className="text-[var(--color-text-muted)]">Kategori</dt>
-                <dd className="text-right font-medium text-[var(--color-text-primary)]">
-                  {proposal.category}
-                </dd>
-                <dt className="text-[var(--color-text-muted)]">Açılış Tarihi</dt>
-                <dd className="text-right font-medium text-[var(--color-text-primary)] tabular-nums">
-                  {proposal.createdAt}
-                </dd>
-                <dt className="text-[var(--color-text-muted)]">Kayıtlı Oy</dt>
-                <dd className="text-right font-semibold text-[var(--color-text-primary)] tabular-nums">
-                  {proposal.totalVotes.toLocaleString('tr-TR')}
-                </dd>
+              <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-2.5 rounded-xl bg-[var(--color-surface-subtle)] border border-[var(--color-border)]">
+                  <dt className="text-[10.5px] text-[var(--color-text-muted)]">Hazırlayan</dt>
+                  <dd className="font-semibold text-[var(--color-text-primary)] truncate mt-0.5">
+                    {proposal.authorName}
+                  </dd>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[var(--color-surface-subtle)] border border-[var(--color-border)]">
+                  <dt className="text-[10.5px] text-[var(--color-text-muted)]">Kategori</dt>
+                  <dd className="font-semibold text-[var(--color-text-primary)] truncate mt-0.5">
+                    {proposal.category}
+                  </dd>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[var(--color-surface-subtle)] border border-[var(--color-border)]">
+                  <dt className="text-[10.5px] text-[var(--color-text-muted)]">Açılış Tarihi</dt>
+                  <dd className="font-semibold text-[var(--color-text-primary)] tabular-nums mt-0.5">
+                    {proposal.createdAt}
+                  </dd>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[var(--color-surface-subtle)] border border-[var(--color-border)]">
+                  <dt className="text-[10.5px] text-[var(--color-text-muted)]">Kayıtlı Oy</dt>
+                  <dd className="font-semibold text-[var(--color-text-primary)] tabular-nums mt-0.5">
+                    {proposal.totalVotes.toLocaleString('tr-TR')}
+                  </dd>
+                </div>
               </dl>
             </div>
           )}
         </div>
       </div>
 
-      {/* Folder Header with Open Layered FolderIcon */}
-      <div className="flex items-start gap-3 sm:gap-4 pb-4 sm:pb-6 border-b border-[var(--color-border)]">
-        <div className="pt-0.5 sm:pt-1 shrink-0">
-          <FolderIcon itemsCount={proposal.itemsCount} isOpen={true} size="lg" />
-        </div>
-        <div className="space-y-1.5 min-w-0">
-          <h1 className="font-heading font-bold text-xl sm:text-3xl text-[var(--color-text-primary)] leading-tight">
-            {proposal.title}
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-1 text-xs text-[var(--color-text-muted)] tabular-nums">
-            <span className="font-semibold" style={{ color: 'var(--color-accent-text)' }}>
-              {proposal.category}
-            </span>
-            <span>·</span>
-            <span>
-              <strong className="text-[var(--color-text-secondary)]">{proposalItems.length}</strong> Madde
-            </span>
-            <span>·</span>
-            <span>
-              <strong className="text-[var(--color-text-secondary)]">
-                {proposal.totalVotes.toLocaleString('tr-TR')}
-              </strong>{' '}
-              Toplam Oy
-            </span>
-            <span>·</span>
-            <span>
-              Ortalama <strong className="text-[var(--color-text-secondary)]">%{proposal.approvalRate}</strong> Kabul
-            </span>
-            <span>·</span>
-            <span>{proposal.createdAt}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Two-Column Editorial Workspace */}
+      {/* Two-Column Editorial Workspace on lg+, Layered Native Stack on Mobile */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-        {/* LEFT SIDEBAR: Kurum Laciverti Tinted Folder Index */}
-        <aside className="lg:col-span-4 rounded-2xl border border-[var(--color-accent-border)] overflow-hidden lg:sticky lg:top-20 shadow-2xs bg-[var(--color-surface)]">
-          <div
-            className="p-3.5 sm:p-4 border-b border-[var(--color-accent-border)] space-y-2.5 sm:space-y-3"
+        {/* LAYER 2: Collapsible Clause Index on Mobile (< lg), Always-Open Sticky Sidebar on Desktop (lg+) */}
+        <aside className="lg:col-span-4 rounded-2xl border border-[var(--color-border-strong)]/80 lg:border-[var(--color-accent-border)] overflow-hidden lg:sticky lg:top-20 shadow-2xs bg-[var(--color-surface-subtle)] lg:bg-[var(--color-surface)]">
+          {/* Mobile Collapsible Index Trigger Bar (< lg) */}
+          <button
+            type="button"
+            onClick={() => setIsMobileIndexOpen((prev) => !prev)}
+            aria-expanded={isMobileIndexOpen}
+            className="lg:hidden w-full px-4 py-3 flex items-center justify-between gap-2 text-left cursor-pointer"
             style={{
-              background:
-                'linear-gradient(180deg, var(--color-accent) 0%, var(--color-surface) 100%)',
+              backgroundColor: 'var(--color-primary)',
+              color: 'var(--color-primary-text)',
             }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                className="text-xs font-bold uppercase tracking-wider tabular-nums"
-                style={{ color: 'var(--color-accent-text)' }}
-              >
-                Klasör İçeriği ({proposalItems.length})
-              </h2>
-              <select
-                value={sortOption}
-                onChange={(e) => setSortOption(e.target.value as ItemSortOption)}
-                aria-label="Maddeleri sırala"
-                className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] focus:outline-none cursor-pointer"
-              >
-                <option value="number">Madde Sırası</option>
-                <option value="score">Net Skor</option>
-                <option value="approval_rate">Kabul Oranı</option>
-                <option value="discussion">En Çok Tartışılan</option>
-                <option value="has_alternative">Alternatifli</option>
-              </select>
+            <div className="flex items-center gap-2 min-w-0">
+              <List className="w-4 h-4 shrink-0 opacity-85" />
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wider opacity-75 tabular-nums">
+                  Klasör Maddeleri ({proposalItems.length})
+                </div>
+                <div className="text-xs font-semibold truncate">
+                  {activeItem
+                    ? `${String(activeItem.itemNumber).padStart(2, '0')} · ${activeItem.title}`
+                    : 'Madde seçin'}
+                </div>
+              </div>
             </div>
-
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={itemSearch}
-                onChange={(e) => setItemSearch(e.target.value)}
-                placeholder="Klasör içinde madde ara…"
-                className="w-full pl-8 pr-3 py-2 sm:py-1.5 text-xs rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-accent-secondary-solid)]"
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/15 shrink-0">
+              <span>{isMobileIndexOpen ? 'Gizle' : 'Liste'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  isMobileIndexOpen ? 'rotate-180' : ''
+                }`}
               />
-            </div>
+            </span>
+          </button>
 
-            <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar gap-1.5 sm:gap-1 -mx-1 px-1 pb-0.5 sm:mx-0 sm:px-0 sm:pb-0">
-              {(
-                [
-                  { id: 'all', label: 'Tümü' },
-                  { id: 'high_approval', label: 'Yüksek Kabul' },
-                  { id: 'controversial', label: 'Tartışmalı' },
-                  { id: 'with_alternatives', label: 'Alternatifli' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setQuickFilter(tab.id)}
-                  className={`px-2.5 py-1.5 sm:py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    quickFilter === tab.id
-                      ? 'bg-[var(--color-primary)] text-[var(--color-primary-text)]'
-                      : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                  }`}
+          {/* Index Body (Always visible on lg+, toggled on < lg) */}
+          <div className={isMobileIndexOpen ? 'block' : 'hidden lg:block'}>
+            <div
+              className="p-3.5 sm:p-4 border-b border-[var(--color-accent-border)] space-y-2.5 sm:space-y-3"
+              style={{
+                background:
+                  'linear-gradient(180deg, var(--color-accent) 0%, var(--color-surface) 100%)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  className="text-xs font-bold uppercase tracking-wider tabular-nums"
+                  style={{ color: 'var(--color-accent-text)' }}
                 >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
+                  Klasör İçeriği ({proposalItems.length})
+                </h2>
+                <select
+                  value={sortOption}
+                  onChange={(e) => setSortOption(e.target.value as ItemSortOption)}
+                  aria-label="Maddeleri sırala"
+                  className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] focus:outline-none cursor-pointer"
+                >
+                  <option value="number">Madde Sırası</option>
+                  <option value="score">Net Skor</option>
+                  <option value="approval_rate">Kabul Oranı</option>
+                  <option value="discussion">En Çok Tartışılan</option>
+                  <option value="has_alternative">Alternatifli</option>
+                </select>
+              </div>
 
-          <div className="p-1.5 max-h-[260px] lg:max-h-[540px] overflow-y-auto space-y-0.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={itemSearch}
+                  onChange={(e) => setItemSearch(e.target.value)}
+                  placeholder="Klasör içinde madde ara…"
+                  className="w-full pl-8 pr-3 py-2 sm:py-1.5 text-xs rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-accent-secondary-solid)]"
+                />
+              </div>
+
+              <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar gap-1.5 sm:gap-1 -mx-1 px-1 pb-0.5 sm:mx-0 sm:px-0 sm:pb-0">
+                {(
+                  [
+                    { id: 'all', label: 'Tümü' },
+                    { id: 'high_approval', label: 'Yüksek Kabul' },
+                    { id: 'controversial', label: 'Tartışmalı' },
+                    { id: 'with_alternatives', label: 'Alternatifli' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setQuickFilter(tab.id)}
+                    className={`px-2.5 py-1.5 sm:py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      quickFilter === tab.id
+                        ? 'bg-[var(--color-primary)] text-[var(--color-primary-text)]'
+                        : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-1.5 max-h-[300px] lg:max-h-[540px] overflow-y-auto space-y-0.5 bg-[var(--color-surface)]">
             {proposalItems.length === 0 ? (
               <div className="p-8 text-center text-xs text-[var(--color-text-muted)]">
                 Bu kritere uygun madde bulunamadı.
@@ -668,16 +714,18 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                 );
               })
             )}
+            </div>
           </div>
         </aside>
 
-        {/* RIGHT PANEL: Active Clause Inspector, Voting & Trust Chart */}
-        <section ref={clauseSectionRef} className="lg:col-span-8 scroll-mt-16">
+        {/* LAYER 3 + LAYER 4: Active Clause Card & Visually Separate Discussion Card */}
+        <section ref={clauseSectionRef} className="lg:col-span-8 scroll-mt-16 space-y-4">
           {!activeItem ? (
             <div className="memleket-card p-8 sm:p-12 text-center text-sm text-[var(--color-text-muted)]">
               İncelemek için klasör listesinden bir madde seçin.
             </div>
           ) : (
+            <>
             <div className="memleket-card p-4 sm:p-7 space-y-5 sm:space-y-6">
               {/* Mobile-Only Quick Prev / Next Clause Navigator */}
               {proposalItems.length > 1 && (
@@ -746,27 +794,28 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                 </blockquote>
               </div>
 
-              {/* Voting Block */}
-              <div className="pt-4 sm:pt-5 border-t border-[var(--color-border)] space-y-3">
+              {/* Recessed Voting Zone (Distinct tonal surface so voting stands out clearly from clause text) */}
+              <div className="p-3.5 sm:p-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/80 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[var(--color-text-primary)]">
                     Görüşünüzü oylayın
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs text-[var(--color-text-muted)]">
                     <ShieldCheck
                       className="w-3.5 h-3.5 shrink-0"
                       style={{ color: 'var(--color-accent-secondary-solid)' }}
                     />
-                    <span>{TIER_META[citizen.tier].shortLabel} sınıfında tekil oy</span>
+                    <span>{TIER_META[citizen.tier].shortLabel}</span>
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {/* 3-Column Thumb-Friendly Voting Bar on Mobile & Desktop */}
+                <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
                   <button
                     type="button"
                     aria-pressed={activeVoteRecord?.choice === 'accept'}
                     onClick={() => handleVoteClick('accept')}
-                    className="h-12 sm:h-11 px-4 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer tabular-nums"
+                    className="py-2.5 sm:py-0 sm:h-11 px-2 sm:px-4 rounded-xl border text-xs sm:text-sm font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 transition-all cursor-pointer tabular-nums active:scale-[0.98]"
                     style={
                       activeVoteRecord?.choice === 'accept'
                         ? {
@@ -781,9 +830,9 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                           }
                     }
                   >
-                    <ThumbsUp className="w-4 h-4" />
+                    <ThumbsUp className="w-4 h-4 shrink-0" />
                     <span>Kabul</span>
-                    <span className="opacity-75 font-medium">
+                    <span className="text-[11px] sm:text-xs opacity-75 font-medium">
                       ({activeFilteredVotes.accept.toLocaleString('tr-TR')})
                     </span>
                   </button>
@@ -792,13 +841,14 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                     type="button"
                     aria-pressed={activeVoteRecord?.choice === 'abstain'}
                     onClick={() => handleVoteClick('abstain')}
-                    className="h-12 sm:h-11 px-4 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer tabular-nums"
+                    className="py-2.5 sm:py-0 sm:h-11 px-2 sm:px-4 rounded-xl border text-xs sm:text-sm font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 transition-all cursor-pointer tabular-nums active:scale-[0.98]"
                     style={
                       activeVoteRecord?.choice === 'abstain'
                         ? {
-                            backgroundColor: 'var(--color-surface-subtle)',
+                            backgroundColor: 'var(--color-surface)',
                             borderColor: 'var(--color-border-strong)',
                             color: 'var(--color-text-primary)',
+                            boxShadow: 'inset 0 0 0 1px var(--color-border-strong)',
                           }
                         : {
                             backgroundColor: 'var(--color-surface)',
@@ -807,9 +857,9 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                           }
                     }
                   >
-                    <MinusCircle className="w-4 h-4" />
+                    <MinusCircle className="w-4 h-4 shrink-0" />
                     <span>Çekimser</span>
-                    <span className="opacity-75 font-medium">
+                    <span className="text-[11px] sm:text-xs opacity-75 font-medium">
                       ({activeFilteredVotes.abstain.toLocaleString('tr-TR')})
                     </span>
                   </button>
@@ -818,7 +868,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                     type="button"
                     aria-pressed={activeVoteRecord?.choice === 'reject'}
                     onClick={() => handleVoteClick('reject')}
-                    className="h-12 sm:h-11 px-4 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer tabular-nums"
+                    className="py-2.5 sm:py-0 sm:h-11 px-2 sm:px-4 rounded-xl border text-xs sm:text-sm font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 transition-all cursor-pointer tabular-nums active:scale-[0.98]"
                     style={
                       activeVoteRecord?.choice === 'reject'
                         ? {
@@ -834,9 +884,9 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                           }
                     }
                   >
-                    <ThumbsDown className="w-4 h-4" />
+                    <ThumbsDown className="w-4 h-4 shrink-0" />
                     <span>Red</span>
-                    <span className="opacity-75 font-medium">
+                    <span className="text-[11px] sm:text-xs opacity-75 font-medium">
                       ({activeFilteredVotes.reject.toLocaleString('tr-TR')})
                     </span>
                   </button>
@@ -857,7 +907,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                     <span>{voteWarning}</span>
                   </div>
                 ) : hasUsedDailyVoteChange ? (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--color-surface-subtle)] border border-[var(--color-border)] text-[11.5px] text-[var(--color-text-muted)]">
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] text-[11.5px] text-[var(--color-text-muted)]">
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       Bugünkü oy değiştirme hakkınız kullanıldı ({appSettings.maxVoteChangesPerDay}/{appSettings.maxVoteChangesPerDay}). Yarın tekrar değiştirebilirsiniz.
@@ -865,12 +915,11 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                   </div>
                 ) : null}
 
-                {/* Upgrade prompt if user voted at Tier < 4 */}
+                {/* Compact Upgrade Prompt if user voted at Tier < 4 */}
                 {activeVoteRecord && citizen.tier < 4 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--color-accent)] text-[var(--color-accent-text)] text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--color-accent)] text-[var(--color-accent-text)] text-xs">
                     <span>
-                      Oyunuz şu an <strong>Seviye {activeVoteRecord.tier}</strong> sınıfında kaydedildi.
-                      Doğrulamanızı yükselterek tüm oylarınızı üst güven sınıfına taşıyabilirsiniz.
+                      Oyunuz <strong>Seviye {activeVoteRecord.tier}</strong> sınıfında kayıtlı.
                     </span>
                     <button
                       type="button"
@@ -883,7 +932,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                   </div>
                 )}
 
-                {/* 4-Tier Vote Trust Visualization & Interactive Filter */}
+                {/* Stacked Bar + Collapsible 4-Tier Trust Breakdown Toggle Grid */}
                 <VoteTrustChart
                   votesByTier={activeItem.votesByTier}
                   activeFilter={trustFilter}
@@ -891,11 +940,12 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                   userVoteTier={activeVoteRecord?.tier}
                 />
               </div>
+            </div>
 
-              {/* Comments & Alternatives Section */}
-              <div className="pt-4 border-t border-[var(--color-border)] space-y-4">
+            {/* LAYER 4: Visually Separate Tinted Comments & Alternatives Card */}
+            <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/75 p-4 sm:p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-xl bg-[var(--color-surface-subtle)] border border-[var(--color-border)] w-full sm:w-auto">
+                  <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setActiveTab('comments')}
@@ -1388,7 +1438,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+            </>
           )}
         </section>
       </div>

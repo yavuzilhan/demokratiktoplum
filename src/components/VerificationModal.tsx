@@ -12,6 +12,7 @@ import {
   ArrowRight,
   KeyRound,
   RefreshCw,
+  ChevronDown,
 } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
@@ -89,6 +90,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [showStepDetails, setShowStepDetails] = useState(false);
 
   const clearTransientFormState = () => {
     setFullNameInput('');
@@ -117,6 +119,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
     if (isOpen) {
       setActiveStep(initialStep ?? citizen.tier);
       setAuthMode(initialAuthMode ?? 'login');
+      setShowStepDetails(false);
       setError(null);
       setInfoMsg(null);
       setPasswordInput('');
@@ -592,13 +595,13 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                 id="verification-modal-title"
                 className="font-heading font-semibold text-base sm:text-lg text-[var(--color-text-primary)] leading-snug truncate"
               >
-                Kademeli Kimlik ve Güven Doğrulaması
+                Kimlik ve Güven Doğrulaması
               </h2>
               <p className="text-[11.5px] sm:text-xs text-[var(--color-text-muted)] leading-snug">
-                Mevcut Düzey: <strong className="text-[var(--color-text-primary)]">{TIER_META[citizen.tier].shortLabel}</strong>
-                {userVoteCount > 0 && citizen.tier < 4 && (
-                  <span className="hidden sm:inline"> · Seviye yükselttiğinizde kayıtlı <strong>{userVoteCount}</strong> oyunuz otomatik taşınır</span>
-                )}
+                Mevcut Düzey:{' '}
+                <strong className="text-[var(--color-text-primary)]">
+                  {TIER_META[citizen.tier].shortLabel}
+                </strong>
               </p>
             </div>
           </div>
@@ -625,6 +628,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveStep(s.tier);
+                  setShowStepDetails(false);
                   setError(null);
                   setInfoMsg(null);
                 }}
@@ -723,123 +727,175 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
             </div>
           )}
 
-          {/* STEP 1: GUEST / IP + MAC DISCIPLINE */}
+          {/* STEP 1: GUEST — Minimal status + clear Step 2 guidance + collapsible technical details */}
           {activeStep === 1 && (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] space-y-2">
-                <h3 className="font-heading font-semibold text-base text-[var(--color-text-primary)]">
-                  Seviye 1 · Misafir Oturumu (IP + MAC Tekilliği)
-                </h3>
-                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-                  Misafir kullanıcılar yalnızca kendi cihaz parmak izi ve IP eşleşmesiyle tekil (1/1)
-                  olarak <strong>Seviye 1</strong> sınıfında oy kullanabilir. Yorum yazmak için Seviye 3,
-                  alternatif madde taslağı ve yeni öneri klasörü açmak için Seviye 4 gereklidir.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-                <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-                  <div className="font-sans text-[11px] text-[var(--color-text-muted)] mb-1">
-                    Maskelenmiş IP Adresi
-                  </div>
-                  <div className="font-semibold text-[var(--color-text-primary)]">
-                    {maskIP(citizen.ip)}
-                  </div>
+              <div className="p-4 sm:p-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/75 space-y-3">
+                <div className="space-y-1.5">
+                  <h3 className="font-heading font-semibold text-base text-[var(--color-text-primary)]">
+                    {citizen.tier === 1
+                      ? 'Şu an Misafir (Seviye 1) olarak devam ediyorsunuz'
+                      : 'Seviye 1 · Misafir Oturumu Tamamlandı'}
+                  </h3>
+                  <p className="text-xs sm:text-[13px] text-[var(--color-text-secondary)] leading-relaxed">
+                    {citizen.tier === 1
+                      ? 'Misafir olarak maddelere oy verebilirsiniz. Seviye 2’ye geçmek için e-posta, Google veya Apple hesabınızla giriş yapmanız yeterlidir.'
+                      : 'Kayıtlı hesabınız aktif olduğu için Seviye 1’in üzerindeki doğrulama yetkilerini kullanıyorsunuz.'}
+                  </p>
                 </div>
-                <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-                  <div className="font-sans text-[11px] text-[var(--color-text-muted)] mb-1">
-                    Cihaz / MAC Parmak İzi
-                  </div>
-                  <div className="font-semibold text-[var(--color-text-primary)]">
-                    {citizen.deviceFingerprint}
-                  </div>
+
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStep(2);
+                      setShowStepDetails(false);
+                    }}
+                    className="memleket-btn-decision w-full sm:w-auto justify-center px-4 min-h-[42px] sm:min-h-0 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>
+                      {citizen.tier === 1
+                        ? 'Seviye 2 · Giriş Yap / Üye Ol'
+                        : 'Seviye 2’yi Görüntüle'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
 
-              {/* Permission Matrix */}
-              <div className="rounded-xl border border-[var(--color-border)] overflow-x-auto">
-                <table className="w-full text-[11px] sm:text-xs min-w-[340px]">
-                  <thead className="bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]">
-                    <tr>
-                      <th className="text-left px-2.5 sm:px-3 py-2 font-semibold">Seviye</th>
-                      <th className="text-left px-2.5 sm:px-3 py-2 font-semibold">IP + MAC Kuralı</th>
-                      <th className="text-left px-2.5 sm:px-3 py-2 font-semibold">Katılım Yetkisi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)] text-[var(--color-text-secondary)]">
-                    <tr>
-                      <td className="px-2.5 sm:px-3 py-2 font-semibold text-[var(--color-text-primary)] whitespace-nowrap">S1 · Misafir</td>
-                      <td className="px-2.5 sm:px-3 py-2">Tekil (max 1)</td>
-                      <td className="px-2.5 sm:px-3 py-2">Oy verme (S1 sınıfı)</td>
-                    </tr>
-                    <tr>
-                      <td className="px-2.5 sm:px-3 py-2 font-semibold text-[var(--color-text-primary)] whitespace-nowrap">S2 · E-posta</td>
-                      <td className="px-2.5 sm:px-3 py-2">En fazla 3 üye</td>
-                      <td className="px-2.5 sm:px-3 py-2">Oy (S2) + Destekleme</td>
-                    </tr>
-                    <tr>
-                      <td className="px-2.5 sm:px-3 py-2 font-semibold text-[var(--color-text-primary)] whitespace-nowrap">S3 · Tel + Mail</td>
-                      <td className="px-2.5 sm:px-3 py-2">Paylaşım limiti kalkar</td>
-                      <td className="px-2.5 sm:px-3 py-2">Oy (S3) + Görüş/Yorum</td>
-                    </tr>
-                    <tr>
-                      <td className="px-2.5 sm:px-3 py-2 font-semibold text-[var(--color-text-primary)] whitespace-nowrap">S4 · TCKN SHA-256</td>
-                      <td className="px-2.5 sm:px-3 py-2">Tekil SHA-256 kilidi</td>
-                      <td className="px-2.5 sm:px-3 py-2">Oy (S4) + Alternatif &amp; Yeni Öneri</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex justify-end">
+              {/* Collapsible Technical Details & Permission Grid */}
+              <div className="rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-surface)] overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => setActiveStep(2)}
-                  className="memleket-btn-decision w-full sm:w-auto justify-center px-4 min-h-[42px] sm:min-h-0 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => setShowStepDetails((prev) => !prev)}
+                  aria-expanded={showStepDetails}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--color-text-primary) 9%, var(--color-surface))',
+                  }}
                 >
-                  <span>Seviye 2 · E-posta Doğrulamasına Geç</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>Teknik Detaylar ve Seviye Yetki Tablosu</span>
+                  <span
+                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor:
+                        'color-mix(in srgb, var(--color-text-primary) 10%, transparent)',
+                    }}
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                        showStepDetails ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
                 </button>
+
+                {showStepDetails && (
+                  <div className="p-4 pt-3 border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]/50 space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
+                      <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+                        <div className="font-sans text-[11px] text-[var(--color-text-muted)] mb-1">
+                          Maskelenmiş IP Adresi
+                        </div>
+                        <div className="font-semibold text-[var(--color-text-primary)]">
+                          {maskIP(citizen.ip)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+                        <div className="font-sans text-[11px] text-[var(--color-text-muted)] mb-1">
+                          Cihaz / MAC Parmak İzi
+                        </div>
+                        <div className="font-semibold text-[var(--color-text-primary)] truncate">
+                          {citizen.deviceFingerprint}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] overflow-x-auto">
+                      <table className="w-full text-[11px] sm:text-xs">
+                        <thead className="bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]">
+                          <tr>
+                            <th className="text-left px-2.5 sm:px-3 py-2 font-semibold w-12 whitespace-nowrap">
+                              Seviye
+                            </th>
+                            <th className="text-left px-2.5 sm:px-3 py-2 font-semibold">
+                              IP + MAC Kuralı
+                            </th>
+                            <th className="text-left px-2.5 sm:px-3 py-2 font-semibold">
+                              Katılım Yetkisi
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--color-border)] text-[var(--color-text-secondary)]">
+                          <tr>
+                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
+                              S1
+                            </td>
+                            <td className="px-2.5 sm:px-3 py-2">Tekil (max 1)</td>
+                            <td className="px-2.5 sm:px-3 py-2">Oy verme (S1 sınıfı)</td>
+                          </tr>
+                          <tr>
+                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
+                              S2
+                            </td>
+                            <td className="px-2.5 sm:px-3 py-2">En fazla {maxTier2PerDevice} üye</td>
+                            <td className="px-2.5 sm:px-3 py-2">Oy (S2) + Destekleme</td>
+                          </tr>
+                          <tr>
+                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
+                              S3
+                            </td>
+                            <td className="px-2.5 sm:px-3 py-2">Paylaşım limiti kalkar</td>
+                            <td className="px-2.5 sm:px-3 py-2">Oy (S3) + Görüş/Yorum</td>
+                          </tr>
+                          <tr>
+                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
+                              S4
+                            </td>
+                            <td className="px-2.5 sm:px-3 py-2">Tekil SHA-256 kilidi</td>
+                            <td className="px-2.5 sm:px-3 py-2">Oy (S4) + Alternatif &amp; Yeni Öneri</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {userVoteCount > 0 && citizen.tier < 4 && (
+                      <p className="text-[11px] text-[var(--color-text-muted)]">
+                        Seviyenizi yükselttiğinizde daha önce kullandığınız <strong>{userVoteCount}</strong> oy
+                        otomatik olarak yeni güven sınıfınıza taşınır.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* STEP 2: EMAIL AUTH (GOOGLE / APPLE / EMAIL+PASSWORD) */}
+          {/* STEP 2: EMAIL AUTH — Only Login / Register + Verification message if pending + collapsible details */}
           {activeStep === 2 && (
             <div className="space-y-4">
-              <div className="p-3.5 sm:p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-heading font-semibold text-sm sm:text-base text-[var(--color-text-primary)]">
-                    Seviye 2 · E-posta Doğrulanmış Üyelik
-                  </h3>
-                  <span
-                    className="text-[11px] font-semibold px-2 py-0.5 rounded-md shrink-0"
-                    style={{
-                      backgroundColor: 'var(--color-accent)',
-                      color: 'var(--color-accent-text)',
-                    }}
-                  >
-                    IP + MAC: En fazla 3 üye
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-                  Google, Apple veya e-posta hesabınızla giriş yapın. Aynı IP ve cihaz parmak izi üzerinden
-                  en fazla <strong>3 adet</strong> e-posta doğrulamalı üye kabul edilir.
-                </p>
-              </div>
-
               {citizen.emailVerified && citizen.tier >= 2 ? (
-                <div className="p-4 rounded-xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] space-y-3">
+                <div className="p-4 rounded-2xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="text-xs space-y-0.5 min-w-0" style={{ color: 'var(--color-accent-secondary-text)' }}>
-                      <div className="font-semibold">E-posta doğrulaması tamamlandı</div>
+                    <div
+                      className="text-xs space-y-0.5 min-w-0"
+                      style={{ color: 'var(--color-accent-secondary-text)' }}
+                    >
+                      <div className="font-semibold flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>E-posta doğrulaması tamamlandı</span>
+                      </div>
                       <div className="break-all">
                         {citizen.fullName} · <strong>{citizen.email}</strong>
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setActiveStep(3)}
+                      onClick={() => {
+                        setActiveStep(3);
+                        setShowStepDetails(false);
+                      }}
                       className="memleket-btn-primary w-full sm:w-auto justify-center px-3.5 py-2 sm:py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <span>Seviye 3’e Geç</span>
@@ -866,8 +922,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                         </div>
                         <p className="text-xs leading-relaxed opacity-90">
                           <strong>{auth.currentUser?.email || citizen.email || emailInput}</strong> adresine
-                          gönderilen bağlantıya tıklayın. E-posta görünmüyorsa{' '}
-                          <strong>Spam / Gereksiz</strong> klasörünü de kontrol edin.
+                          gönderilen bağlantıya tıklayın (Spam / Gereksiz klasörünü de kontrol edin).
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -890,7 +945,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                           <span>
                             {resendCooldown > 0
                               ? `Tekrar Gönder (${resendCooldown}s)`
-                              : 'Doğrulama Mailini Tekrar Gönder'}
+                              : 'Tekrar Gönder'}
                           </span>
                         </button>
                       </div>
@@ -1038,42 +1093,80 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                   </form>
                 </>
               )}
+
+              {/* Collapsible Step 2 Technical Details Grid */}
+              <div className="rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-surface)] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowStepDetails((prev) => !prev)}
+                  aria-expanded={showStepDetails}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--color-text-primary) 9%, var(--color-surface))',
+                  }}
+                >
+                  <span>Seviye 2 Kuralları ve Teknik Detaylar</span>
+                  <span
+                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor:
+                        'color-mix(in srgb, var(--color-text-primary) 10%, transparent)',
+                    }}
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                        showStepDetails ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+                {showStepDetails && (
+                  <div className="p-3.5 border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]/50 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
+                      <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
+                        IP + Cihaz Kotası
+                      </div>
+                      <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
+                        Aynı IP ve cihaz parmak izi üzerinden en fazla{' '}
+                        <strong>{maxTier2PerDevice}</strong> e-posta doğrulamalı hesap açılabilir.
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
+                      <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
+                        Açılan Yetkiler
+                      </div>
+                      <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
+                        Oylarınız Seviye 2 güven sınıfına yükselir ve alternatif taslakları destekleyebilirsiniz.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {/* STEP 3: PHONE VERIFICATION (LIFTS IP+MAC SHARING LIMIT & UNLOCKS COMMENTS) */}
+          {/* STEP 3: PHONE VERIFICATION — Only Phone/OTP input or Verified Status + collapsible details */}
           {activeStep === 3 && (
             <div className="space-y-4">
-              <div className="p-3.5 sm:p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-heading font-semibold text-sm sm:text-base text-[var(--color-text-primary)]">
-                    Seviye 3 · Telefon (SMS) Doğrulaması
-                  </h3>
-                  <span
-                    className="text-[11px] font-semibold px-2 py-0.5 rounded-md shrink-0"
-                    style={{
-                      backgroundColor: 'var(--color-accent-secondary)',
-                      color: 'var(--color-accent-secondary-text)',
-                    }}
-                  >
-                    IP + MAC Kısıtı Kalkar
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-                  E-posta ve telefonunu doğrulayan üyeler aynı ev veya ofis ağından (aynı IP/cihazdan)
-                  sınırsız sayıda bağımsız hesapla katılabilir. Bu adımda <strong>Görüş / Yorum Yazma</strong> yetkisi açılır.
-                </p>
-              </div>
-
               {citizen.phoneVerified && citizen.tier >= 3 ? (
-                <div className="p-4 rounded-xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-xs space-y-0.5" style={{ color: 'var(--color-accent-secondary-text)' }}>
-                    <div className="font-semibold">Telefon numaranız doğrulandı</div>
+                <div className="p-4 rounded-2xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div
+                    className="text-xs space-y-1"
+                    style={{ color: 'var(--color-accent-secondary-text)' }}
+                  >
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Telefon numaranız doğrulandı</span>
+                    </div>
                     <div>Kayıtlı hat: {citizen.phoneMasked || '+90 5** *** ** **'}</div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setActiveStep(4)}
+                    onClick={() => {
+                      setActiveStep(4);
+                      setShowStepDetails(false);
+                    }}
                     className="memleket-btn-primary w-full sm:w-auto justify-center px-3.5 py-2 sm:py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <span>Seviye 4’e Geç</span>
@@ -1081,13 +1174,16 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                   </button>
                 </div>
               ) : citizen.tier < 2 ? (
-                <div className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-center space-y-2.5">
+                <div className="p-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/75 text-center space-y-2.5">
                   <p className="text-xs text-[var(--color-text-secondary)]">
                     Telefon doğrulaması için önce <strong>Seviye 2 (E-posta)</strong> adımını tamamlamanız gerekir.
                   </p>
                   <button
                     type="button"
-                    onClick={() => setActiveStep(2)}
+                    onClick={() => {
+                      setActiveStep(2);
+                      setShowStepDetails(false);
+                    }}
                     className="memleket-btn-institutional px-4 py-2 text-xs cursor-pointer"
                   >
                     Seviye 2’ye Git
@@ -1095,8 +1191,8 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                 </div>
               ) : !otpSent ? (
                 <form onSubmit={handleSendOtp} className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)]">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)]">
                       Cep Telefonu Numarası (TR)
                     </label>
                     <input
@@ -1120,8 +1216,8 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                 </form>
               ) : (
                 <form onSubmit={handleVerifyOtp} className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)]">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[var(--color-text-secondary)]">
                       6 Haneli SMS Doğrulama Kodu
                     </label>
                     <input
@@ -1157,68 +1253,89 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                   </div>
                 </form>
               )}
+
+              {/* Collapsible Step 3 Technical Details Grid */}
+              <div className="rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-surface)] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowStepDetails((prev) => !prev)}
+                  aria-expanded={showStepDetails}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--color-text-primary) 9%, var(--color-surface))',
+                  }}
+                >
+                  <span>Seviye 3 Kuralları ve Teknik Detaylar</span>
+                  <span
+                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor:
+                        'color-mix(in srgb, var(--color-text-primary) 10%, transparent)',
+                    }}
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                        showStepDetails ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+                {showStepDetails && (
+                  <div className="p-3.5 border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]/50 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
+                      <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
+                        Ağ &amp; Cihaz Paylaşım Limiti
+                      </div>
+                      <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
+                        E-posta ve telefon doğrulaması sonrası aynı ev/ofis ağından (IP+MAC) katılım kısıtı kalkar.
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
+                      <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
+                        Görüş &amp; Yorum Yetkisi
+                      </div>
+                      <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
+                        Maddelere görüş yazma yetkisi açılır; telefon numaranız yalnızca maskelenmiş biçimde saklanır.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {/* STEP 4: TCKN VERIFICATION WITH PROMINENT SHA-256 ZERO-STORAGE LEGAL GUARANTEE */}
+          {/* STEP 4: TCKN VERIFICATION — Only TCKN input or Verified Status + collapsible KVKK/SHA-256 grid */}
           {activeStep === 4 && (
             <div className="space-y-4">
-              {/* Prominent Legal & KVKK Privacy Assurance Box */}
-              <div
-                className="p-4 rounded-xl border-2 space-y-2"
-                style={{
-                  backgroundColor: 'var(--color-accent-secondary)',
-                  borderColor: 'var(--color-accent-secondary-solid)',
-                  color: 'var(--color-accent-secondary-text)',
-                }}
-              >
-                <div className="flex items-center gap-2 font-heading font-bold text-sm">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <span>Yasal Gizlilik &amp; KVKK Güvencesi — T.C. Kimlik Numaranız Kaydedilmez</span>
-                </div>
-                <p className="text-xs leading-relaxed">
-                  Girdiğiniz 11 haneli T.C. Kimlik Numarası <strong>kesinlikle veritabanına, sunucuya veya
-                  tarayıcı deposuna olduğu gibi kaydedilmez.</strong> Doğrulama anında yalnızca cihazınızın
-                  belleğinde tek yönlü <strong>SHA-256 kriptografik özetine (hash)</strong> dönüştürülür,
-                  ham numara anında bellekten silinir ve sistemde yalnızca geri döndürülemez SHA-256 özeti
-                  tekillik kontrolü amacıyla tutulur.
-                </p>
-              </div>
-
               {citizen.tcknVerified && citizen.tier === 4 ? (
-                <div className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] space-y-2.5">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
-                    <CheckCircle2
-                      className="w-4 h-4"
-                      style={{ color: 'var(--color-accent-secondary-solid)' }}
-                    />
-                    <span>Seviye 4 · En Üst Düzey Doğrulama Aktif</span>
+                <div className="p-4 rounded-2xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] space-y-1.5">
+                  <div
+                    className="flex items-center gap-2 text-sm font-semibold"
+                    style={{ color: 'var(--color-accent-secondary-text)' }}
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>Seviye 4 · T.C. Kimlik Doğrulaması Tamamlandı</span>
                   </div>
-                  <div className="text-xs text-[var(--color-text-secondary)] space-y-1">
-                    <div>
-                      Saklanan Tekil Özet (SHA-256):{' '}
-                      <code className="px-1.5 py-0.5 rounded bg-[var(--color-surface)] border border-[var(--color-border)] font-mono text-[11px]">
-                        {formatHashPreview(citizen.tcknHash || computedHashPreview || '')}
-                      </code>
-                    </div>
-                    <div>
-                      Ham T.C. Kimlik Numarası Durumu: <strong>Kaydedilmedi (Bellekten Silindi)</strong>
-                    </div>
-                    <div>
-                      Yetkiler: Seviye 4 Oy, Görüş Yazma, <strong>Alternatif Madde Taslağı</strong> ve{' '}
-                      <strong>Yeni Öneri / Madde Ekleme</strong>.
-                    </div>
-                  </div>
+                  <p
+                    className="text-xs opacity-90"
+                    style={{ color: 'var(--color-accent-secondary-text)' }}
+                  >
+                    Tüm yetkileriniz aktif: Seviye 4 oy, görüş yazma, alternatif madde taslağı ve yeni öneri ekleme.
+                  </p>
                 </div>
               ) : citizen.tier < 3 ? (
-                <div className="p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-center space-y-2.5">
+                <div className="p-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/75 text-center space-y-2.5">
                   <p className="text-xs text-[var(--color-text-secondary)]">
-                    Seviye 4 (T.C. Kimlik SHA-256) doğrulaması için önce{' '}
+                    Seviye 4 doğrulaması için önce{' '}
                     <strong>Seviye 2 (E-posta)</strong> ve <strong>Seviye 3 (Telefon)</strong> adımlarını tamamlamalısınız.
                   </p>
                   <button
                     type="button"
-                    onClick={() => setActiveStep(citizen.tier < 2 ? 2 : 3)}
+                    onClick={() => {
+                      setActiveStep(citizen.tier < 2 ? 2 : 3);
+                      setShowStepDetails(false);
+                    }}
                     className="memleket-btn-institutional px-4 py-2 text-xs cursor-pointer"
                   >
                     {citizen.tier < 2 ? 'Seviye 2’ye Git' : 'Seviye 3’e Git'}
@@ -1229,7 +1346,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <label className="text-xs font-semibold text-[var(--color-text-secondary)]">
-                        11 Haneli T.C. Kimlik Numarası (Anlık SHA-256)
+                        11 Haneli T.C. Kimlik Numarası
                       </label>
                       <button
                         type="button"
@@ -1251,7 +1368,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                       maxLength={11}
                       value={tcknInput}
                       onChange={(e) => setTcknInput(e.target.value.replace(/\D/g, ''))}
-                      placeholder="11 haneli numara — anında SHA-256’ya dönüşür"
+                      placeholder="11 haneli T.C. kimlik numaranız"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-sm font-mono tracking-widest text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)]"
                       required
                     />
@@ -1265,8 +1382,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                       className="mt-0.5 rounded accent-[var(--color-accent-secondary-solid)]"
                     />
                     <span>
-                      T.C. Kimlik Numaramın kaydedilmeyeceğini, yalnızca tarayıcımda tek yönlü SHA-256 özetine
-                      dönüştürülerek mükerrer hesap kontrolünde kullanılacağını okudum ve onaylıyorum.
+                      T.C. Kimlik Numaramın kaydedilmeyeceğini, yalnızca tek yönlü SHA-256 özetiyle tekillik kontrolünde kullanılacağını onaylıyorum.
                     </span>
                   </label>
 
@@ -1278,12 +1394,87 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                     >
                       <Fingerprint className="w-4 h-4 shrink-0" />
                       <span>
-                        {loading ? 'SHA-256 Hesaplanıyor…' : 'SHA-256 ile Doğrula ve Seviye 4’ü Aç'}
+                        {loading ? 'Doğrulanıyor…' : 'Doğrula ve Seviye 4’ü Aç'}
                       </span>
                     </button>
                   </div>
                 </form>
               )}
+
+              {/* Collapsible KVKK, SHA-256 & Technical Details Grid */}
+              <div className="rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-surface)] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowStepDetails((prev) => !prev)}
+                  aria-expanded={showStepDetails}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--color-text-primary) 9%, var(--color-surface))',
+                  }}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>KVKK Gizlilik Güvencesi ve SHA-256 Teknik Detayları</span>
+                  </span>
+                  <span
+                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor:
+                        'color-mix(in srgb, var(--color-text-primary) 10%, transparent)',
+                    }}
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                        showStepDetails ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+                {showStepDetails && (
+                  <div className="p-3.5 border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]/50 space-y-2.5 text-xs">
+                    <div
+                      className="p-3 rounded-xl border space-y-1"
+                      style={{
+                        backgroundColor: 'var(--color-accent-secondary)',
+                        borderColor: 'var(--color-accent-secondary-border)',
+                        color: 'var(--color-accent-secondary-text)',
+                      }}
+                    >
+                      <div className="font-semibold">T.C. Kimlik Numaranız Asla Kaydedilmez</div>
+                      <p className="text-[11.5px] leading-relaxed opacity-95">
+                        11 haneli numara yalnızca cihazınızın belleğinde tek yönlü <strong>SHA-256</strong> özetine dönüştürülür ve ham numara anında bellekten silinir. Sistemde yalnızca geri döndürülemez özet saklanır.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
+                        <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
+                          Açılan Seviye 4 Yetkileri
+                        </div>
+                        <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
+                          Seviye 4 oy, alternatif madde taslağı önerme ve yeni öneri klasörü / madde açma.
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
+                        <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
+                          {citizen.tcknVerified ? 'Saklanan Tekil SHA-256 Özeti' : 'Tekillik Koruması'}
+                        </div>
+                        {citizen.tcknVerified ? (
+                          <code className="block px-2 py-1 rounded bg-[var(--color-surface-subtle)] border border-[var(--color-border)] font-mono text-[10.5px] text-[var(--color-text-primary)] truncate">
+                            {formatHashPreview(citizen.tcknHash || computedHashPreview || '')}
+                          </code>
+                        ) : (
+                          <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
+                            Her kişi yalnızca tek bir Seviye 4 hesapla doğrulanabilir; ham numara bellekten silinir.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -1300,9 +1491,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
               <span>Çıkış Yap (Misafire Dön)</span>
             </button>
           ) : (
-            <span className="text-[11px] text-[var(--color-text-muted)]">
-              IP + MAC Anti-Spam Koruması Aktif
-            </span>
+            <span />
           )}
 
           <button

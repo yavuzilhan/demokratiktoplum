@@ -445,20 +445,6 @@ export default function App() {
     return map;
   }, [proposals, items]);
 
-  // Aggregate archive stats
-  const archiveStats = useMemo(() => {
-    const approvedProposals = proposals.filter((p) => p.status === 'approved');
-    const approvedItems = items.filter((i) => i.status === 'approved');
-    const totalVotes = approvedProposals.reduce((acc, p) => acc + p.totalVotes, 0);
-    const totalAlts = approvedItems.reduce((acc, i) => acc + i.alternativesCount, 0);
-    return {
-      totalVotes,
-      itemsCount: approvedItems.length,
-      altsCount: totalAlts,
-      foldersCount: approvedProposals.length,
-    };
-  }, [proposals, items]);
-
   // Featured Spotlight dossier (highest totalVotes among approved proposals)
   const featuredProposal = useMemo(() => {
     const approved = proposals.filter((p) => p.status === 'approved');
@@ -1620,6 +1606,7 @@ export default function App() {
         onSignOut={handleSignOut}
         pendingCount={pendingCount}
         isAdminView={isAdminView && citizen.isAdmin === true}
+        isDetailView={Boolean(currentSelectedProposal)}
         onToggleAdminView={() => {
           if (citizen.isAdmin !== true) {
             setIsAdminView(false);
@@ -1634,8 +1621,8 @@ export default function App() {
         }}
       />
 
-      {/* Main Content */}
-      <main className="flex-1">
+      {/* Main Content (with bottom clearance for fixed mobile app navigation bar) */}
+      <main className="flex-1 pb-24 md:pb-0">
         {isAdminView && citizen.isAdmin === true ? (
           <AdminPanel
             proposals={proposals}
@@ -1685,161 +1672,159 @@ export default function App() {
           />
         ) : (
           <>
-            {/* ============ HERO SAHNESİ ============ */}
-            <section className="relative overflow-hidden pt-8 sm:pt-16 pb-5 sm:pb-6">
-              <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-                <div
-                  className="absolute -right-40 -top-60 w-[640px] h-[640px] rounded-full opacity-25 blur-3xl"
-                  style={{
-                    background:
-                      'radial-gradient(closest-side, var(--color-accent-secondary-solid), transparent 70%)',
-                  }}
-                />
-                <div
-                  className="absolute -left-48 -bottom-52 w-[480px] h-[480px] rounded-full opacity-20 blur-3xl"
-                  style={{
-                    background:
-                      'radial-gradient(closest-side, var(--color-accent-solid), transparent 70%)',
-                  }}
-                />
-                <div className="hero-gridlines absolute inset-0" />
-              </div>
-
-              <div className="relative max-w-6xl mx-auto px-4 sm:px-7 space-y-4 sm:space-y-6">
-                <div className="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-[var(--color-accent-secondary-text)]">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: 'var(--color-accent-secondary-solid)' }}
+            {/* ============ HERO SAHNESİ (Web'de %100 Tam Genişlik Üst Menüye Bitişik, Mobilde Kart) ============ */}
+            <section className="relative overflow-hidden pt-3.5 pb-1 md:pt-0 md:pb-0">
+              <div className="relative px-4 sm:px-7 md:px-0">
+                <div className="relative overflow-hidden rounded-2xl border border-[#22382B] dark:border-[#2C4737] bg-[#141614] shadow-[0_10px_28px_-14px_rgba(13,74,47,0.48)] md:rounded-none md:border-x-0 md:border-t-0 md:border-b md:border-[#22382B] md:shadow-none">
+                  {/* Brand black & Karar Yeşili ambient wash (consistent in both Light and Dark themes) */}
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    aria-hidden="true"
+                    style={{
+                      background:
+                        'radial-gradient(110% 95% at 92% 0%, rgba(22, 107, 69, 0.48) 0%, rgba(13, 74, 47, 0.22) 45%, rgba(20, 22, 20, 0) 76%), linear-gradient(155deg, #101A14 0%, #141614 60%, #0E1712 100%)',
+                    }}
                   />
-                  <span>{appSettings.platformSubtitle}</span>
-                </div>
+                  {/* Subtle dark architectural gridlines on desktop */}
+                  <div
+                    className="hidden md:block absolute inset-0 pointer-events-none opacity-25"
+                    aria-hidden="true"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(rgba(143, 221, 180, 0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(143, 221, 180, 0.14) 1px, transparent 1px)',
+                      backgroundSize: '44px 44px',
+                      WebkitMaskImage:
+                        'radial-gradient(82% 72% at 82% 10%, #000, transparent 74%)',
+                      maskImage:
+                        'radial-gradient(82% 72% at 82% 10%, #000, transparent 74%)',
+                    }}
+                  />
 
-                <h1 className="font-heading font-bold text-[28px] sm:text-5xl text-[var(--color-text-primary)] leading-[1.12] sm:leading-[1.09] max-w-3xl [text-wrap:balance]">
-                  Toplumsal kararları{' '}
-                  <span
-                    className="relative inline-block whitespace-nowrap"
-                    style={{ color: 'var(--color-accent-secondary-text)' }}
-                  >
-                    madde madde
-                    <svg
-                      viewBox="0 0 200 12"
-                      preserveAspectRatio="none"
-                      aria-hidden="true"
-                      className="absolute -left-[2%] -right-[2%] -bottom-[0.12em] w-[104%] h-[0.22em]"
-                      style={{ color: 'var(--color-accent-secondary-solid)' }}
-                    >
-                      <path
-                        d="M3 9C58 3.4 142 3 197 7.6"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </span>{' '}
-                  okuyun, oylayın ve geliştirin.
-                </h1>
+                  <div className="relative p-4 pb-3.5 space-y-2.5 md:max-w-6xl md:mx-auto md:px-7 md:pt-12 md:pb-10 md:space-y-5">
+                    <h1 className="font-heading font-bold text-[21px] sm:text-3xl md:text-5xl text-[#F7F7F4] leading-[1.16] md:leading-[1.09] max-w-3xl [text-wrap:balance]">
+                      Toplumsal kararları{' '}
+                      <span className="relative inline-block whitespace-nowrap text-[#5CC08D]">
+                        madde madde
+                        <svg
+                          viewBox="0 0 200 12"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                          className="absolute -left-[2%] -right-[2%] -bottom-[0.12em] w-[104%] h-[0.22em] text-[#5CC08D]"
+                        >
+                          <path
+                            d="M3 9C58 3.4 142 3 197 7.6"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </span>{' '}
+                      okuyun, oylayın ve geliştirin.
+                    </h1>
 
-                <p className="text-[15px] sm:text-[17px] text-[var(--color-text-secondary)] leading-relaxed max-w-2xl">
-                  {appSettings.heroDescription}
-                </p>
+                    <p className="text-[13px] md:text-[17px] text-[#C8D2CB] leading-relaxed max-w-2xl">
+                      {appSettings.heroDescription}
+                    </p>
 
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
-                  <a
-                    href="#klasorler"
-                    className="memleket-btn-decision px-4 sm:px-5 h-11 sm:h-10 text-sm inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial"
-                  >
-                    <FolderOpen className="w-4 h-4 shrink-0" />
-                    <span>Klasörleri Aç</span>
-                  </a>
-                  <a
-                    href="#nasil"
-                    className="memleket-btn-institutional px-4 sm:px-5 h-11 sm:h-10 text-sm inline-flex items-center justify-center gap-2 flex-1 sm:flex-initial"
-                  >
-                    <span>Nasıl çalışır?</span>
-                  </a>
-                </div>
-
-                {/* 4-Metric Archive KPI Strip (2 Disciplined Accent Ticks) */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-5 pt-5 sm:pt-7 mt-3 sm:mt-4 border-t border-[var(--color-border)]">
-                  <div>
-                    <span
-                      className="block w-6 h-[3px] rounded-full mb-2"
-                      style={{ backgroundColor: 'var(--color-accent-secondary-solid)' }}
-                    />
-                    <div className="font-heading text-2xl sm:text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-                      {archiveStats.totalVotes.toLocaleString('tr-TR')}
+                    {/* Desktop CTAs (on mobile folders are immediately visible below) */}
+                    <div className="hidden md:flex flex-wrap items-center gap-3 pt-1">
+                      <a
+                        href="#klasorler"
+                        className="px-5 h-10 rounded-xl text-sm font-semibold bg-[#166B45] hover:bg-[#1B7F52] text-[#F7F7F4] border border-[#5CC08D]/35 inline-flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <FolderOpen className="w-4 h-4 shrink-0" />
+                        <span>Klasörleri Aç</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => openVerificationModal()}
+                        className="px-5 h-10 rounded-xl text-sm font-semibold bg-white/10 hover:bg-white/15 text-[#F7F7F4] border border-white/15 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-[#8FDDB4] shrink-0" />
+                        <span>
+                          {citizen.tier < 4 ? 'Doğrulamayı Yükselt' : 'Doğrulama Durumu'}
+                        </span>
+                      </button>
                     </div>
-                    <div className="text-xs text-[var(--color-text-muted)] mt-0.5 sm:mt-1">kayıtlı oy</div>
                   </div>
 
-                  <div>
-                    <span
-                      className="block w-6 h-[3px] rounded-full mb-2"
-                      style={{ backgroundColor: 'var(--color-accent-solid)' }}
-                    />
-                    <div className="font-heading text-2xl sm:text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-                      {archiveStats.itemsCount}
+                  {/* Unified bottom strip: full-bleed on desktop with max-w-6xl aligned content */}
+                  <div className="relative border-t border-white/10 bg-[#166B45]/25">
+                    <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:max-w-6xl md:mx-auto md:px-7 md:py-3.5">
+                      <span className="text-[11px] md:text-xs font-bold uppercase tracking-wider text-[#8FDDB4] truncate">
+                        {appSettings.platformSubtitle}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openVerificationModal()}
+                        className="inline-flex items-center gap-1.5 text-[11px] md:text-xs font-bold px-2.5 md:px-3 py-1 md:py-1.5 rounded-lg border border-[#5CC08D]/40 bg-[#166B45] hover:bg-[#1B7F52] text-[#F7F7F4] tabular-nums cursor-pointer shrink-0 active:scale-[0.98] transition-all"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#8FDDB4] shrink-0" />
+                        <span>Seviye {citizen.tier}</span>
+                      </button>
                     </div>
-                    <div className="text-xs text-[var(--color-text-muted)] mt-0.5 sm:mt-1">madde oylamada</div>
-                  </div>
-
-                  <div>
-                    <span
-                      className="block w-6 h-[3px] rounded-full mb-2"
-                      style={{ backgroundColor: 'var(--color-accent-secondary-solid)' }}
-                    />
-                    <div className="font-heading text-2xl sm:text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-                      {archiveStats.altsCount}
-                    </div>
-                    <div className="text-xs text-[var(--color-text-muted)] mt-0.5 sm:mt-1">alternatif taslak</div>
-                  </div>
-
-                  <div>
-                    <span
-                      className="block w-6 h-[3px] rounded-full mb-2"
-                      style={{ backgroundColor: 'var(--color-accent-solid)' }}
-                    />
-                    <div className="font-heading text-2xl sm:text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-                      {archiveStats.foldersCount}
-                    </div>
-                    <div className="text-xs text-[var(--color-text-muted)] mt-0.5 sm:mt-1">açık klasör</div>
                   </div>
                 </div>
               </div>
             </section>
 
-            {/* ============ ARŞİV KONSOlU, VİTRİN VE KLASÖR LİSTESİ ============ */}
-            <section id="klasorler" className="py-6 sm:py-8">
-              <div className="max-w-6xl mx-auto px-4 sm:px-7 space-y-6">
-                {/* Search, Sort & Category Console */}
-                <div className="memleket-card p-3.5 sm:p-5 space-y-3 sm:space-y-3.5">
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-[var(--color-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        ref={searchInputRef}
-                        type="search"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Dosya başlığı, konu veya anahtar kelime ara…"
-                        aria-label="Dosyalarda ara"
-                        className="w-full h-11 sm:h-10 pl-10 pr-4 sm:pr-10 text-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)] transition-colors"
-                      />
-                      <kbd className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[var(--color-text-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1.5 py-0.5 pointer-events-none">
-                        /
-                      </kbd>
+            {/* ============ ARŞİV KONSOLU, VİTRİN VE KLASÖR LİSTESİ ============ */}
+            <section id="klasorler" className="py-3 md:py-7">
+              <div className="max-w-6xl mx-auto px-4 sm:px-7 space-y-4 md:space-y-6">
+                {/* Single-Row Compact Filter, Category Dropdown (before Search) & Sort Console */}
+                <div className="memleket-card p-2.5 sm:p-3.5">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    {/* Category Dropdown right before Search Input on same line */}
+                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                      <select
+                        value={selectedCategory}
+                        onChange={(e) => setSelectedCategory(e.target.value)}
+                        aria-label="Kategoriye göre filtrele"
+                        className="w-[126px] sm:w-[170px] shrink-0 h-10 px-2.5 sm:px-3 bg-[var(--color-surface-subtle)] rounded-xl border border-[var(--color-border)] text-xs sm:text-sm font-semibold text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)] cursor-pointer truncate"
+                      >
+                        <option value="all">
+                          Tümü ({proposals.filter((p) => p.status === 'approved' || isAdminView).length})
+                        </option>
+                        {categories.map((cat) => {
+                          const count = proposals.filter(
+                            (p) => p.category === cat && (p.status === 'approved' || isAdminView)
+                          ).length;
+                          return (
+                            <option key={cat} value={cat}>
+                              {cat} ({count})
+                            </option>
+                          );
+                        })}
+                      </select>
+
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-4 h-4 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          ref={searchInputRef}
+                          type="search"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Dosya veya konu ara…"
+                          aria-label="Dosyalarda ara"
+                          className="w-full h-10 pl-9 pr-3 sm:pr-9 text-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)] transition-colors"
+                        />
+                        <kbd className="hidden md:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[var(--color-text-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-1.5 py-0.5 pointer-events-none">
+                          /
+                        </kbd>
+                      </div>
                     </div>
 
+                    {/* Sort Dropdown */}
                     <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-                      <span className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] flex items-center justify-center text-[var(--color-text-muted)] shrink-0">
-                        <SlidersHorizontal className="w-4 h-4" />
+                      <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] sm:bg-[var(--color-surface)] flex items-center justify-center text-[var(--color-text-muted)] shrink-0">
+                        <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       </span>
                       <select
                         value={sortOption}
                         onChange={(e) => setSortOption(e.target.value as ProposalSortOption)}
                         aria-label="Dosyaları sırala"
-                        className="flex-1 sm:flex-initial min-w-0 h-11 sm:h-10 px-3.5 bg-[var(--color-surface)] rounded-xl border border-[var(--color-border)] text-xs sm:text-sm font-medium text-[var(--color-text-primary)] focus:outline-none focus:border-[var(--color-accent-secondary-solid)] cursor-pointer"
+                        className="flex-1 sm:flex-initial min-w-0 h-9 sm:h-10 px-3 bg-[var(--color-surface)] rounded-xl border border-[var(--color-border)] text-xs sm:text-sm font-medium text-[var(--color-text-primary)] focus:outline-none focus:border-[var(--color-accent-secondary-solid)] cursor-pointer"
                       >
                         <option value="popular">En Çok Tartışılan</option>
                         <option value="votes_high">En Çok Oy Alan</option>
@@ -1848,42 +1833,6 @@ export default function App() {
                         <option value="items_high">Madde Sayısına Göre</option>
                       </select>
                     </div>
-                  </div>
-
-                  {/* Category Filter Tabs (Horizontal swipe on mobile, wrapped on sm+) */}
-                  <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pt-3 border-t border-[var(--color-border)] overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5 sm:mx-0 sm:px-0 sm:pb-0">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCategory('all')}
-                      className={`h-9 sm:h-8 px-3.5 sm:px-3 rounded-full text-xs font-semibold transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
-                        selectedCategory === 'all'
-                          ? 'bg-[var(--color-primary)] text-[var(--color-primary-text)]'
-                          : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                      }`}
-                    >
-                      Tümü ({proposals.filter((p) => p.status === 'approved' || isAdminView).length})
-                    </button>
-
-                    {categories.map((cat) => {
-                      const count = proposals.filter(
-                        (p) => p.category === cat && (p.status === 'approved' || isAdminView)
-                      ).length;
-                      const isActive = selectedCategory === cat;
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setSelectedCategory(cat)}
-                          className={`h-9 sm:h-8 px-3.5 sm:px-3 rounded-full text-xs font-semibold transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
-                            isActive
-                              ? 'bg-[var(--color-primary)] text-[var(--color-primary-text)]'
-                              : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                          }`}
-                        >
-                          {cat} ({count})
-                        </button>
-                      );
-                    })}
                   </div>
                 </div>
 
@@ -1900,58 +1849,76 @@ export default function App() {
                           'linear-gradient(115deg, var(--color-accent) 0%, transparent 56%)',
                       }}
                     />
-                    <div className="relative p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-[1fr_220px] gap-5 sm:gap-7 items-center">
+                    <div className="relative p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-[1fr_200px] gap-4 sm:gap-7 items-center">
                       <div className="space-y-3 sm:space-y-3.5 min-w-0">
-                        <div className="flex items-start sm:items-center gap-3">
-                          <FolderIcon itemsCount={featuredProposal.itemsCount} />
-                          <div className="min-w-0">
-                            <div
-                              className="text-[11px] font-bold uppercase tracking-widest truncate"
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start sm:items-center gap-3 min-w-0">
+                            <FolderIcon itemsCount={featuredProposal.itemsCount} />
+                            <div className="min-w-0">
+                              <div
+                                className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-widest truncate"
+                                style={{ color: 'var(--color-accent-secondary-text)' }}
+                              >
+                                Öne Çıkan Dosya · {featuredProposal.category}
+                              </div>
+                              <h2 className="font-heading font-bold text-base sm:text-2xl text-[var(--color-text-primary)] leading-snug mt-0.5">
+                                {featuredProposal.title}
+                              </h2>
+                            </div>
+                          </div>
+
+                          {/* Compact Inline Approval Badge on Mobile (< lg) */}
+                          <div className="lg:hidden shrink-0 flex flex-col items-center justify-center w-14 h-14 rounded-2xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] tabular-nums">
+                            <span
+                              className="font-heading text-base font-bold leading-none"
                               style={{ color: 'var(--color-accent-secondary-text)' }}
                             >
-                              Öne Çıkan Dosya · {featuredProposal.category}
-                            </div>
-                            <h2 className="font-heading font-bold text-lg sm:text-2xl text-[var(--color-text-primary)] leading-snug mt-0.5">
-                              {featuredProposal.title}
-                            </h2>
+                              %{featuredProposal.approvalRate}
+                            </span>
+                            <span
+                              className="text-[9px] font-bold uppercase tracking-wider mt-0.5 opacity-80"
+                              style={{ color: 'var(--color-accent-secondary-text)' }}
+                            >
+                              Kabul
+                            </span>
                           </div>
                         </div>
 
-                        <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl">
+                        <p className="text-[13px] sm:text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl line-clamp-2 sm:line-clamp-none">
                           {featuredProposal.summary}
                         </p>
 
                         {featuredSampleItem && (
                           <blockquote
-                            className="px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-r-xl bg-[var(--color-surface-subtle)] border-l-[3px] font-serif-official text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl"
+                            className="hidden sm:block px-4 py-3 rounded-r-xl bg-[var(--color-surface-subtle)] border-l-[3px] font-serif-official text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl"
                             style={{ borderLeftColor: 'var(--color-accent-secondary-solid)' }}
                           >
                             Madde {featuredSampleItem.itemNumber}: “{featuredSampleItem.content}”
                           </blockquote>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-0.5">
                           <button
                             type="button"
                             onClick={() => setSelectedProposalId(featuredProposal.id)}
-                            className="memleket-btn-decision w-full sm:w-auto justify-center px-4 h-11 sm:h-9 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                            className="memleket-btn-decision w-full sm:w-auto justify-center px-4 h-10 sm:h-9 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             <span>Klasörü İncele ve Oyla</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
-                          <span className="text-xs text-[var(--color-text-muted)] tabular-nums">
+                          <span className="text-[11.5px] sm:text-xs text-[var(--color-text-muted)] tabular-nums">
                             {featuredProposal.itemsCount} madde ·{' '}
                             {featuredProposal.totalVotes.toLocaleString('tr-TR')} oy ·{' '}
                             <strong style={{ color: 'var(--color-accent-secondary-text)' }}>
-                              %{proposalTrustMap[featuredProposal.id] || 75} Seviye 3–4 doğrulanmış
+                              %{proposalTrustMap[featuredProposal.id] || 75} doğrulanmış
                             </strong>
                           </span>
                         </div>
                       </div>
 
-                      {/* Circular SVG Approval Gauge */}
-                      <div className="flex flex-col items-center">
-                        <div className="relative w-32 h-32 sm:w-40 sm:h-40">
+                      {/* Circular SVG Approval Gauge (Desktop lg+) */}
+                      <div className="hidden lg:flex flex-col items-center">
+                        <div className="relative w-40 h-40">
                           <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
                             <circle
                               cx="60"
@@ -1974,10 +1941,10 @@ export default function App() {
                             />
                           </svg>
                           <div className="absolute inset-0 flex flex-col items-center justify-center">
-                            <span className="font-heading text-2xl sm:text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
+                            <span className="font-heading text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
                               %{featuredProposal.approvalRate}
                             </span>
-                            <span className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
                               Ortalama Kabul
                             </span>
                           </div>
@@ -1988,7 +1955,7 @@ export default function App() {
                 )}
 
                 {/* Single-Column Folder List Header */}
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5 pt-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5 pt-1">
                   <div className="flex items-baseline gap-2.5">
                     <h2 className="text-xs font-bold uppercase tracking-widest text-[var(--color-text-secondary)]">
                       Öneri Klasörleri
@@ -2034,82 +2001,11 @@ export default function App() {
               </div>
             </section>
 
-            {/* ============ 4 KURAL / NASIL ÇALIŞIR BANDI ============ */}
-            <section
-              id="nasil"
-              className="mt-8 sm:mt-10 border-y border-[var(--color-border)] bg-[var(--color-surface)] py-10 sm:py-14"
-            >
-              <div className="max-w-6xl mx-auto px-4 sm:px-7 space-y-7 sm:space-y-10">
-                <div className="max-w-xl space-y-2.5">
-                  <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--color-text-muted)]">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: 'var(--color-accent-secondary-solid)' }}
-                    />
-                    <span>Nasıl çalışır</span>
-                  </div>
-                  <h2 className="font-heading font-bold text-2xl sm:text-3xl text-[var(--color-text-primary)] leading-tight">
-                    Dört kademe, tek şeffaf standart.
-                  </h2>
-                  <p className="text-sm sm:text-base text-[var(--color-text-secondary)] leading-relaxed">
-                    Her oyun güvenilirliği doğrulama kademesine göre izlenir; kimlik verisi asla ham haliyle tutulmaz.
-                  </p>
-                </div>
-
-                <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
-                  {[
-                    {
-                      no: '1',
-                      title: 'IP + MAC Disiplini',
-                      desc: 'Misafirler (S1) cihaz başına tekil, e-posta üyeleri (S2) en fazla 3 hesapla katılır. Telefon (S3) sonrası paylaşım limiti kalkar.',
-                    },
-                    {
-                      no: '2',
-                      title: 'SHA-256 TCKN Güvencesi',
-                      desc: 'Seviye 4 doğrulamada T.C. Kimlik Numaranız veritabanına asla kaydedilmez; yalnızca tek yönlü SHA-256 özeti saklanır.',
-                    },
-                    {
-                      no: '3',
-                      title: 'Otomatik Oy Yükseltme',
-                      desc: 'Oylar doğrulama sınıfına göre raporlanır. Seviyenizi yükselttiğinizde geçmiş tüm oylarınız otomatik olarak yeni sınıfınıza taşınır.',
-                    },
-                    {
-                      no: '4',
-                      title: 'Yönetici Onaylı Arşiv',
-                      desc: 'Oylar anında işlenir; görüş (S3+), alternatif madde taslağı ve yeni klasörler (S4) moderasyon onayından geçerek arşive girer.',
-                    },
-                  ].map((step) => (
-                    <li
-                      key={step.no}
-                      className="pt-4 first:pt-0 sm:pt-0 border-t first:border-t-0 sm:border-t-0 lg:border-l lg:first:border-l-0 border-[var(--color-border)] lg:pl-6 lg:first:pl-0 space-y-2.5"
-                    >
-                      <span
-                        className="w-10 h-10 rounded-xl border flex items-center justify-center font-heading font-bold text-sm tabular-nums"
-                        style={{
-                          backgroundColor: 'var(--color-surface)',
-                          borderColor: 'var(--color-accent-border)',
-                          color: 'var(--color-accent-text)',
-                        }}
-                      >
-                        {step.no}
-                      </span>
-                      <h3 className="font-heading font-semibold text-base text-[var(--color-text-primary)]">
-                        {step.title}
-                      </h3>
-                      <p className="text-xs sm:text-[13.5px] text-[var(--color-text-secondary)] leading-relaxed">
-                        {step.desc}
-                      </p>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </section>
-
-            {/* ============ EDİTORYAL CTA KUTUSU ============ */}
-            <section className="py-10 sm:py-16">
-              <div className="max-w-6xl mx-auto px-4 sm:px-7">
+            {/* ============ EDİTORYAL CTA KUTUSU (Masaüstü) ============ */}
+            <section className="hidden md:block py-14">
+              <div className="max-w-6xl mx-auto px-7">
                 <div
-                  className="relative overflow-hidden rounded-2xl sm:rounded-3xl px-5 sm:px-12 py-8 sm:py-14 space-y-5"
+                  className="relative overflow-hidden rounded-3xl px-12 py-14 space-y-5"
                   style={{
                     backgroundColor: 'var(--color-text-primary)',
                     color: 'var(--color-bg)',
@@ -2134,18 +2030,18 @@ export default function App() {
                     <div className="text-[11px] font-bold uppercase tracking-[0.16em] opacity-65">
                       demokratiktoplum
                     </div>
-                    <h2 className="font-heading font-bold text-2xl sm:text-4xl leading-tight">
+                    <h2 className="font-heading font-bold text-4xl leading-tight">
                       Sıradaki kararı birlikte yazalım.
                     </h2>
-                    <p className="text-sm sm:text-base opacity-80 leading-relaxed">
+                    <p className="text-base opacity-80 leading-relaxed">
                       Kademeli doğrulamanı tamamla; açık maddeleri oku, oyunu yüksek güven sınıfında ver, itirazın
                       varsa alternatif madde taslağını bırak.
                     </p>
-                    <div className="flex flex-col sm:flex-row flex-wrap sm:items-center gap-2.5 sm:gap-3 pt-2">
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
                       <button
                         type="button"
                         onClick={() => setIsVerificationOpen(true)}
-                        className="w-full sm:w-auto justify-center px-5 h-11 sm:h-10 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-95"
+                        className="justify-center px-5 h-10 rounded-xl text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-95"
                         style={{
                           backgroundColor: 'var(--color-bg)',
                           color: 'var(--color-text-primary)',
@@ -2162,7 +2058,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setSelectedProposalId(featuredProposal.id)}
-                          className="w-full sm:w-auto justify-center px-5 h-11 sm:h-10 rounded-xl text-xs sm:text-sm font-semibold border border-current/35 hover:bg-white/10 transition-colors cursor-pointer"
+                          className="justify-center px-5 h-10 rounded-xl text-sm font-semibold border border-current/35 hover:bg-white/10 transition-colors cursor-pointer"
                         >
                           Açık maddelere bak
                         </button>
@@ -2176,8 +2072,8 @@ export default function App() {
         )}
       </main>
 
-      {/* ============ ZENGİN 4 SÜTUNLU ALT BİLGİ ============ */}
-      <footer className="border-t border-[var(--color-border)] bg-[var(--color-surface)] mt-auto">
+      {/* ============ ZENGİN 4 SÜTUNLU ALT BİLGİ (Yalnızca Masaüstü md+) ============ */}
+      <footer className="hidden md:block border-t border-[var(--color-border)] bg-[var(--color-surface)] mt-auto">
         <div className="max-w-6xl mx-auto px-4 sm:px-7 py-8 sm:py-10 space-y-6 sm:space-y-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
             <div className="space-y-3">
@@ -2297,12 +2193,12 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Toast Feedback */}
+      {/* Toast Feedback (raised above fixed mobile bottom navigation bar) */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:max-w-lg bottom-4 sm:bottom-6 z-50 px-4 py-3 sm:py-2.5 rounded-2xl sm:rounded-full shadow-xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold"
+          className="fixed left-3 right-3 md:left-1/2 md:right-auto md:-translate-x-1/2 md:max-w-lg bottom-[76px] md:bottom-6 z-50 px-4 py-3 md:py-2.5 rounded-2xl md:rounded-full shadow-xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold"
           style={{
             backgroundColor: 'var(--color-text-primary)',
             color: 'var(--color-bg)',

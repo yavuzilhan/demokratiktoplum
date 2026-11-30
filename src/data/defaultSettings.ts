@@ -2,6 +2,7 @@ import { AppSettings } from '../types';
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   categories: [
+    'Seçim & Siyaset',
     'Anayasa & Hukuk',
     'Eğitim & Bilim',
     'Dijital Haklar & Teknoloji',
@@ -11,6 +12,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     'Kültür & Sanat',
   ],
   defaultTags: [
+    'GenelSeçim',
     'Anayasa',
     'Şeffaflık',
     'Temel Haklar',
@@ -19,7 +21,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   ],
   platformSubtitle: 'Katılımcı Demokrasi Arşivi · 4 Kademeli Güven Protokolü',
   heroDescription:
-    'Her öneri dosyası, ilgili kanun ve anayasa maddelerini klasör düzeninde sunar. Bir klasörü açarak maddeleri inceleyebilir, kademeli doğrulama güvencesiyle oy verebilir ve alternatif metin önerebilirsiniz.',
+    'Her öneri dosyası, ilgili kanun ve anayasa maddelerini klasör düzeninde sunar; kamuoyu anketleriyle toplumsal nabzı şeffaf biçimde ölçer. Kademeli doğrulama güvencesiyle oy verebilir ve alternatif metin önerebilirsiniz.',
+  featuredProposalId: 'poll-genel-secim-2026',
   tier2MaxAccountsPerDevice: 3,
   minTierToComment: 3,
   minTierToPropose: 4,

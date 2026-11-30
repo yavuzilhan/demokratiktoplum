@@ -75,6 +75,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'categories', 'defaultTags', 'platformSubtitle', 'heroDescription',
+          'featuredProposalId',
           'tier2MaxAccountsPerDevice', 'minTierToComment', 'minTierToPropose',
           'requireAdminModeration',
           'maxVoteChangesPerDay', 'maxCommentEditsPerDay',
@@ -86,6 +87,7 @@ service cloud.firestore {
         data.defaultTags is list && data.defaultTags.size() <= 20 &&
         data.platformSubtitle is string && data.platformSubtitle.size() >= 2 && data.platformSubtitle.size() <= 200 &&
         data.heroDescription is string && data.heroDescription.size() >= 5 && data.heroDescription.size() <= 800 &&
+        (!('featuredProposalId' in data) || (data.featuredProposalId is string && data.featuredProposalId.size() <= 128)) &&
         data.tier2MaxAccountsPerDevice is int && data.tier2MaxAccountsPerDevice >= 1 && data.tier2MaxAccountsPerDevice <= 10 &&
         data.minTierToComment is int && data.minTierToComment >= 2 && data.minTierToComment <= 4 &&
         data.minTierToPropose is int && data.minTierToPropose >= 3 && data.minTierToPropose <= 4 &&
@@ -101,16 +103,19 @@ service cloud.firestore {
     function isValidProposal(data) {
       return data.keys().hasAll(['id', 'title', 'category', 'summary', 'authorName', 'status', 'createdAt']) &&
         data.keys().hasOnly([
-          'id', 'title', 'slug', 'category', 'summary', 'description',
+          'id', 'kind', 'title', 'slug', 'category', 'summary', 'description',
           'authorName', 'authorUid', 'authorTier', 'isAuthorVerified',
-          'createdAt', 'status', 'tags', 'totalVotes', 'approvalRate', 'itemsCount'
+          'createdAt', 'status', 'tags', 'totalVotes', 'approvalRate', 'itemsCount',
+          'pollOptions'
         ]) &&
+        (!('kind' in data) || data.kind in ['proposal', 'poll']) &&
         data.title is string && data.title.size() >= 4 && data.title.size() <= 220 &&
         data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
         data.summary is string && data.summary.size() >= 4 && data.summary.size() <= 600 &&
         data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120 &&
         data.status in ['approved', 'pending', 'rejected'] &&
-        (!('tags' in data) || (data.tags is list && data.tags.size() <= 10));
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 10)) &&
+        (!('pollOptions' in data) || (data.pollOptions is list && data.pollOptions.size() <= 60));
     }
 
     function isValidItem(data) {
@@ -146,11 +151,12 @@ service cloud.firestore {
     function isValidVote(data) {
       return data.keys().hasAll(['id', 'itemId', 'proposalId', 'choice', 'tier', 'voterToken', 'deviceFingerprint', 'timestamp']) &&
         data.keys().hasOnly([
-          'id', 'itemId', 'proposalId', 'choice', 'tier', 'uid',
+          'id', 'itemId', 'proposalId', 'choice', 'pollOptionId', 'tier', 'uid',
           'voterToken', 'ipMasked', 'deviceFingerprint', 'tcknHashPreview',
           'timestamp', 'lastChangedDate', 'changeCountToday'
         ]) &&
         data.choice in ['accept', 'reject', 'abstain'] &&
+        (!('pollOptionId' in data) || (data.pollOptionId is string && data.pollOptionId.size() <= 128)) &&
         data.tier is int && data.tier >= 1 && data.tier <= 4 &&
         data.voterToken is string && data.voterToken.size() >= 4 && data.voterToken.size() <= 128 &&
         data.deviceFingerprint is string && data.deviceFingerprint.size() >= 4 && data.deviceFingerprint.size() <= 64 &&
@@ -225,10 +231,11 @@ service cloud.firestore {
       );
       allow update: if isValidId(proposalId) && (
         (isAdmin() && isValidProposal(incoming())) || (
-          // Aggregate vote counter update during voting
-          incoming().diff(existing()).affectedKeys().hasOnly(['totalVotes', 'approvalRate']) &&
+          // Aggregate vote counter & poll option vote tally update during voting
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalVotes', 'approvalRate', 'pollOptions']) &&
           incoming().totalVotes is int && incoming().totalVotes >= 0 &&
           incoming().approvalRate is int && incoming().approvalRate >= 0 && incoming().approvalRate <= 100 &&
+          (!('pollOptions' in incoming()) || (incoming().pollOptions is list && incoming().pollOptions.size() <= 60)) &&
           incoming().status == existing().status
         )
       );
@@ -318,11 +325,14 @@ service cloud.firestore {
           incoming().itemId == existing().itemId &&
           incoming().proposalId == existing().proposalId &&
           incoming().deviceFingerprint == existing().deviceFingerprint &&
-          incoming().choice != existing().choice &&
+          (
+            incoming().choice != existing().choice ||
+            incoming().get('pollOptionId', '') != existing().get('pollOptionId', '')
+          ) &&
           incoming().lastChangedDate is string &&
           incoming().lastChangedDate.size() == 10 &&
           incoming().lastChangedDate != existing().get('lastChangedDate', '') &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['choice', 'timestamp', 'lastChangedDate', 'changeCountToday'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['choice', 'pollOptionId', 'timestamp', 'lastChangedDate', 'changeCountToday'])
         ) || (
           // Oturum açmış üye oyunu günde en fazla 1 kez değiştirebilir veya üst seviyeye yükseltebilir
           isSignedIn() &&
@@ -333,14 +343,14 @@ service cloud.firestore {
           incoming().tier >= existing().tier &&
           incoming().tier <= currentUserTier() &&
           (
-            incoming().choice == existing().choice || (
+            (incoming().choice == existing().choice && incoming().get('pollOptionId', '') == existing().get('pollOptionId', '')) || (
               incoming().lastChangedDate is string &&
               incoming().lastChangedDate.size() == 10 &&
               incoming().lastChangedDate != existing().get('lastChangedDate', '')
             )
           ) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'choice', 'tier', 'uid', 'voterToken', 'tcknHashPreview',
+            'choice', 'pollOptionId', 'tier', 'uid', 'voterToken', 'tcknHashPreview',
             'timestamp', 'lastChangedDate', 'changeCountToday'
           ])
         )

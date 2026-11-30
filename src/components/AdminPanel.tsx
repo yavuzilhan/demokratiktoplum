@@ -24,13 +24,20 @@ import {
   FileText,
   Search,
   ExternalLink,
+  BarChart3,
+  Star,
 } from 'lucide-react';
 import { AppSettings, Proposal, ProposalItem, ItemComment, VerificationTier } from '../types';
 import { DEFAULT_APP_SETTINGS } from '../data/defaultSettings';
 import { getSecurityLogs, resetToDefaults } from '../utils/storage';
 import { FirestoreConnectionState } from '../firebase';
 import { FolderIcon } from './FolderIcon';
-import { ProposalEditForm, ItemEditForm, CommentEditForm } from './AdminContentEditors';
+import {
+  ProposalEditForm,
+  ItemEditForm,
+  CommentEditForm,
+  PollOptionsEditor,
+} from './AdminContentEditors';
 
 type AsyncActionResult = Promise<{ ok: boolean; error?: string }>;
 
@@ -131,9 +138,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [editingQueueItemId, setEditingQueueItemId] = useState<string | null>(null);
   const [editingQueueCommentId, setEditingQueueCommentId] = useState<string | null>(null);
 
-  // Folders & Items CMS states
+  // Proposals & Polls CMS states
   const [folderSearch, setFolderSearch] = useState('');
   const [folderStatusFilter, setFolderStatusFilter] = useState<StatusFilter>('all');
+  const [folderKindFilter, setFolderKindFilter] = useState<'all' | 'proposal' | 'poll'>('all');
+  const [savingFeaturedId, setSavingFeaturedId] = useState<string | null>(null);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [expandedFolderId, setExpandedFolderId] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -177,9 +186,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const totalPending =
     pendingProposals.length + pendingItems.length + pendingComments.length;
 
+  const approvedContents = useMemo(
+    () => proposals.filter((p) => p.status === 'approved'),
+    [proposals]
+  );
+
+  const handleSetFeaturedContent = async (targetId: string) => {
+    setSavingFeaturedId(targetId || 'auto');
+    try {
+      await onSaveAppSettings({
+        ...appSettings,
+        featuredProposalId: targetId || undefined,
+        updatedAt: new Date().toISOString(),
+      });
+    } finally {
+      setSavingFeaturedId(null);
+    }
+  };
+
   const filteredFolders = useMemo(() => {
     return proposals.filter((p) => {
       if (folderStatusFilter !== 'all' && p.status !== folderStatusFilter) return false;
+      const pKind = p.kind === 'poll' ? 'poll' : 'proposal';
+      if (folderKindFilter !== 'all' && pKind !== folderKindFilter) return false;
       if (folderSearch.trim()) {
         const q = folderSearch.toLowerCase();
         return (
@@ -191,7 +220,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       }
       return true;
     });
-  }, [proposals, folderStatusFilter, folderSearch]);
+  }, [proposals, folderStatusFilter, folderKindFilter, folderSearch]);
 
   const filteredComments = useMemo(() => {
     return comments.filter((c) => {
@@ -383,7 +412,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             Yönetim ve Moderasyon Paneli
           </h1>
           <p className="text-xs sm:text-sm text-[var(--color-text-secondary)]">
-            Tüm klasör başlıkları, maddeler, görüşler, alternatif taslaklar ve sabitler buradan düzenlenir ve yayınlanır.
+            Tüm öneriler, anketler, maddeler, görüşler, ana sayfa öne çıkan seçimi ve sabitler buradan yönetilir.
           </p>
         </div>
 
@@ -440,7 +469,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }`}
             >
               <FolderOpen className="w-4 h-4 shrink-0" />
-              <span>Klasörler &amp; Maddeler</span>
+              <span>Öneri ve Anketler</span>
               <span className="ml-1 lg:ml-auto text-xs text-[var(--color-text-muted)] tabular-nums">
                 {proposals.length}
               </span>
@@ -510,7 +539,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           <div className="p-3 lg:p-4 border-t border-[var(--color-border)] grid grid-cols-2 lg:grid-cols-1 gap-x-4 gap-y-2 text-[11.5px] lg:text-xs">
             <div className="flex items-center justify-between gap-2 text-[var(--color-text-muted)]">
-              <span className="truncate">Yayındaki Klasör</span>
+              <span className="truncate">Öneri &amp; Anket</span>
               <strong className="text-[var(--color-text-primary)] tabular-nums shrink-0">
                 {proposals.filter((p) => p.status === 'approved').length}/{proposals.length}
               </strong>
@@ -597,12 +626,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span
                               className="px-2 py-0.5 rounded font-semibold"
-                              style={{
-                                backgroundColor: 'var(--color-accent)',
-                                color: 'var(--color-accent-text)',
-                              }}
+                              style={
+                                p.kind === 'poll'
+                                  ? {
+                                      backgroundColor: 'var(--color-accent-secondary)',
+                                      color: 'var(--color-accent-secondary-text)',
+                                    }
+                                  : {
+                                      backgroundColor: 'var(--color-accent)',
+                                      color: 'var(--color-accent-text)',
+                                    }
+                              }
                             >
-                              Yeni Klasör Önerisi
+                              {p.kind === 'poll' ? 'Yeni Anket' : 'Yeni Öneri Klasörü'}
                             </span>
                             <span className="font-semibold text-[var(--color-text-primary)]">
                               {p.authorName}
@@ -816,16 +852,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {/* SECTION 2: FOLDERS, ITEMS & NESTED COMMENTS CMS */}
+          {/* SECTION 2: PROPOSALS & POLLS CMS + FEATURED SPOTLIGHT */}
           {section === 'folders' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-heading font-bold text-xl text-[var(--color-text-primary)]">
-                    Klasörler &amp; Maddeler
+                    Öneri ve Anketler
                   </h2>
                   <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-                    Her klasörün başlığını, özetini, kategorisini, içindeki maddeleri ve yorumları doğrudan düzenleyebilirsiniz.
+                    Öneri maddelerini ve anket şıklarını düzenleyin, ana sayfada öne çıkacak içeriği belirleyin.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -835,7 +871,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     className="memleket-btn-institutional px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Yeni Klasör</span>
+                    <span>Yeni Öneri / Anket</span>
                   </button>
                   <button
                     type="button"
@@ -849,6 +885,52 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               </div>
 
+              {/* Home Page Featured Spotlight Selector */}
+              <div className="p-3.5 sm:p-4 rounded-xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)]/35 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Star
+                      className="w-4 h-4 shrink-0 fill-current"
+                      style={{ color: 'var(--color-accent-secondary-solid)' }}
+                    />
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent-secondary-text)]">
+                      Ana Sayfa Öne Çıkan (Vitrin) Seçimi
+                    </span>
+                  </div>
+                  {savingFeaturedId !== null && (
+                    <span className="text-[11px] font-semibold text-[var(--color-accent-secondary-text)]">
+                      Kaydediliyor…
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <select
+                    value={appSettings.featuredProposalId || ''}
+                    onChange={(e) => handleSetFeaturedContent(e.target.value)}
+                    disabled={savingFeaturedId !== null}
+                    aria-label="Ana sayfada öne çıkacak öneri veya anketi seçin"
+                    className="flex-1 h-9 px-3 rounded-lg border border-[var(--color-accent-secondary-border)] bg-[var(--color-surface)] text-xs font-semibold text-[var(--color-text-primary)] cursor-pointer focus:outline-none focus:border-[var(--color-accent-secondary-solid)]"
+                  >
+                    <option value="">Otomatik (En çok oy alan içerik)</option>
+                    {approvedContents.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        [{item.kind === 'poll' ? 'Anket' : 'Öneri'}] {item.title}
+                      </option>
+                    ))}
+                  </select>
+                  {appSettings.featuredProposalId && (
+                    <button
+                      type="button"
+                      disabled={savingFeaturedId !== null}
+                      onClick={() => handleSetFeaturedContent('')}
+                      className="memleket-btn-outline h-9 px-3 text-xs cursor-pointer shrink-0"
+                    >
+                      Otomatiğe Al
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {firestoreState !== 'connected' && (
                 <div className="p-4 rounded-xl border border-[var(--color-accent-border)] bg-[var(--color-accent)] text-[var(--color-accent-text)] text-xs space-y-1.5">
                   <div className="font-semibold flex items-center gap-1.5">
@@ -857,28 +939,53 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                   <p className="leading-relaxed opacity-90">
                     Canlı veritabanı okuma/yazma işlemleri için sistem güvenlik kurallarının güncel
-                    olduğundan emin olun. İlk kurulumda yukarıdaki butonla başlangıç klasörlerini ve
-                    maddeleri veritabanına aktarabilirsiniz.
+                    olduğundan emin olun. İlk kurulumda yukarıdaki butonla başlangıç önerilerini,
+                    anketleri ve maddeleri veritabanına aktarabilirsiniz.
                   </p>
                 </div>
               )}
 
-              {/* Search & Status Filter */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={folderSearch}
-                    onChange={(e) => setFolderSearch(e.target.value)}
-                    placeholder="Klasör başlığı, kategori veya yazar ara…"
-                    className="w-full h-10 sm:h-9 pl-9 pr-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)]"
-                  />
+              {/* Search, Type & Status Filter */}
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={folderSearch}
+                      onChange={(e) => setFolderSearch(e.target.value)}
+                      placeholder="Öneri veya anket başlığı, kategori ya da yazar ara…"
+                      className="w-full h-10 sm:h-9 pl-9 pr-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[var(--color-surface-subtle)] p-1 rounded-lg border border-[var(--color-border)] w-full sm:w-auto shrink-0">
+                    {(
+                      [
+                        { key: 'all', label: 'Tümü' },
+                        { key: 'proposal', label: 'Öneriler' },
+                        { key: 'poll', label: 'Anketler' },
+                      ] as const
+                    ).map((k) => (
+                      <button
+                        key={k.key}
+                        type="button"
+                        onClick={() => setFolderKindFilter(k.key)}
+                        className={`px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors text-center ${
+                          folderKindFilter === k.key
+                            ? 'bg-[var(--color-surface)] text-[var(--color-text-primary)] shadow-2xs'
+                            : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                        }`}
+                      >
+                        {k.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-[var(--color-surface-subtle)] p-1 rounded-lg border border-[var(--color-border)] w-full sm:w-auto shrink-0">
+
+                <div className="grid grid-cols-4 sm:inline-flex sm:self-start items-center gap-1 bg-[var(--color-surface-subtle)] p-1 rounded-lg border border-[var(--color-border)]">
                   {(
                     [
-                      { key: 'all', label: 'Tümü' },
+                      { key: 'all', label: 'Tüm Durumlar' },
                       { key: 'approved', label: 'Yayında' },
                       { key: 'pending', label: 'Bekliyor' },
                       { key: 'rejected', label: 'Red' },
@@ -900,32 +1007,70 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               </div>
 
-              {/* Folder Accordion List */}
+              {/* Proposals & Polls Accordion List */}
               <div className="space-y-3">
                 {filteredFolders.length === 0 ? (
                   <div className="p-8 rounded-xl border border-dashed border-[var(--color-border)] text-center text-xs text-[var(--color-text-muted)]">
-                    Seçili filtreye uygun klasör bulunamadı.
+                    Seçili filtreye uygun öneri veya anket bulunamadı.
                   </div>
                 ) : (
                   filteredFolders.map((p) => {
-                    const folderItems = items
-                      .filter((it) => it.proposalId === p.id)
-                      .sort((a, b) => a.itemNumber - b.itemNumber);
+                    const isPoll = p.kind === 'poll';
+                    const pollOptionsCount = p.pollOptions?.length || p.itemsCount || 0;
+                    const folderItems = isPoll
+                      ? []
+                      : items
+                          .filter((it) => it.proposalId === p.id)
+                          .sort((a, b) => a.itemNumber - b.itemNumber);
                     const isEditingFolder = editingFolderId === p.id;
                     const isExpanded = expandedFolderId === p.id;
+                    const isFeatured = appSettings.featuredProposalId === p.id;
                     const badge = STATUS_BADGE[p.status];
 
                     return (
                       <div
                         key={p.id}
-                        className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/40 overflow-hidden"
+                        className={`rounded-xl border overflow-hidden ${
+                          isFeatured
+                            ? 'border-[var(--color-accent-secondary-solid)] bg-[var(--color-accent-secondary)]/15'
+                            : 'border-[var(--color-border)] bg-[var(--color-surface-subtle)]/40'
+                        }`}
                       >
                         <div className="p-3.5 flex flex-col gap-3">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <FolderIcon itemsCount={folderItems.length || p.itemsCount} />
+                              {isPoll ? (
+                                <div
+                                  className="w-11 h-11 rounded-xl border flex items-center justify-center shrink-0"
+                                  style={{
+                                    backgroundColor: 'var(--color-accent-secondary)',
+                                    borderColor: 'var(--color-accent-secondary-border)',
+                                    color: 'var(--color-accent-secondary-text)',
+                                  }}
+                                >
+                                  <BarChart3 className="w-5 h-5" />
+                                </div>
+                              ) : (
+                                <FolderIcon itemsCount={folderItems.length || p.itemsCount} />
+                              )}
                               <div className="min-w-0 space-y-0.5">
-                                <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider"
+                                    style={
+                                      isPoll
+                                        ? {
+                                            backgroundColor: 'var(--color-accent-secondary)',
+                                            color: 'var(--color-accent-secondary-text)',
+                                          }
+                                        : {
+                                            backgroundColor: 'var(--color-accent)',
+                                            color: 'var(--color-accent-text)',
+                                          }
+                                    }
+                                  >
+                                    {isPoll ? 'Anket' : 'Öneri'}
+                                  </span>
                                   <span className="text-sm font-semibold text-[var(--color-text-primary)]">
                                     {p.title}
                                   </span>
@@ -935,15 +1080,55 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   >
                                     {badge.label}
                                   </span>
+                                  {isFeatured && (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1"
+                                      style={{
+                                        backgroundColor: 'var(--color-accent-secondary-solid)',
+                                        color: '#FFFFFF',
+                                      }}
+                                    >
+                                      <Star className="w-2.5 h-2.5 fill-current" />
+                                      Öne Çıkan
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-[var(--color-text-muted)] tabular-nums">
-                                  {p.category} · {folderItems.length} Madde ·{' '}
-                                  {p.totalVotes.toLocaleString('tr-TR')} Oy · {p.authorName}
+                                  {p.category} ·{' '}
+                                  {isPoll
+                                    ? `${pollOptionsCount} Şık`
+                                    : `${folderItems.length} Madde`}{' '}
+                                  · {p.totalVotes.toLocaleString('tr-TR')} Oy · {p.authorName}
                                 </div>
                               </div>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {p.status === 'approved' && (
+                                <button
+                                  type="button"
+                                  disabled={savingFeaturedId !== null}
+                                  onClick={() =>
+                                    handleSetFeaturedContent(isFeatured ? '' : p.id)
+                                  }
+                                  title={
+                                    isFeatured
+                                      ? 'Öne çıkandan kaldır'
+                                      : 'Ana sayfada öne çıkar'
+                                  }
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border transition-colors ${
+                                    isFeatured
+                                      ? 'bg-[var(--color-accent-secondary-solid)] border-[var(--color-accent-secondary-solid)] text-white'
+                                      : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-accent-secondary-text)] hover:border-[var(--color-accent-secondary-solid)]'
+                                  }`}
+                                >
+                                  <Star
+                                    className={`w-3.5 h-3.5 ${isFeatured ? 'fill-current' : ''}`}
+                                  />
+                                  <span>{isFeatured ? 'Öne Çıkan' : 'Öne Çıkar'}</span>
+                                </button>
+                              )}
+
                               <button
                                 type="button"
                                 onClick={() =>
@@ -970,8 +1155,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-primary)] hover:border-[var(--color-accent-secondary-solid)]'
                                 }`}
                               >
-                                <FileText className="w-3.5 h-3.5" />
-                                <span>Maddeler ({folderItems.length})</span>
+                                {isPoll ? (
+                                  <BarChart3 className="w-3.5 h-3.5" />
+                                ) : (
+                                  <FileText className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {isPoll
+                                    ? `Şıklar (${pollOptionsCount})`
+                                    : `Maddeler (${folderItems.length})`}
+                                </span>
                                 {isExpanded ? (
                                   <ChevronUp className="w-3.5 h-3.5" />
                                 ) : (
@@ -985,7 +1178,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   onClose();
                                   onSelectProposal(p.id);
                                 }}
-                                title="Klasörü canlı önizle"
+                                title={isPoll ? 'Anketi canlı önizle' : 'Öneriyi canlı önizle'}
                                 className="p-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                               >
                                 <ExternalLink className="w-3.5 h-3.5" />
@@ -993,7 +1186,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </div>
                           </div>
 
-                          {/* Inline Full Folder Editor */}
+                          {/* Inline Full Proposal / Poll Editor */}
                           {isEditingFolder && (
                             <ProposalEditForm
                               proposal={p}
@@ -1005,12 +1198,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           )}
                         </div>
 
-                        {/* Expanded Items & Nested Comments Panel */}
-                        {isExpanded && (
+                        {/* Expanded Poll Options Panel */}
+                        {isExpanded && isPoll && (
+                          <div className="px-3 sm:px-4 pb-4 pt-3 border-t border-[var(--color-border)] bg-[var(--color-surface)]/70">
+                            <PollOptionsEditor proposal={p} onSave={onUpdateProposal} />
+                          </div>
+                        )}
+
+                        {/* Expanded Items & Nested Comments Panel (for Proposals) */}
+                        {isExpanded && !isPoll && (
                           <div className="px-3 sm:px-4 pb-4 pt-3 border-t border-[var(--color-border)] bg-[var(--color-surface)]/70 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                                Klasör Maddeleri ({folderItems.length})
+                                Öneri Maddeleri ({folderItems.length})
                               </span>
                               <button
                                 type="button"
@@ -1022,7 +1222,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 className="memleket-btn-decision px-3 py-1.5 sm:py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" />
-                                <span>Bu Klasöre Madde Ekle</span>
+                                <span>Bu Öneriye Madde Ekle</span>
                               </button>
                             </div>
 

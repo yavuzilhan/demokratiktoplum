@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ShieldCheck,
   CheckCircle2,
+  BarChart3,
 } from 'lucide-react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
@@ -15,6 +16,8 @@ import {
 } from './firebase';
 import {
   AppSettings,
+  ContentKind,
+  PollOption,
   Proposal,
   ProposalItem,
   ItemComment,
@@ -24,6 +27,7 @@ import {
   ProposalSortOption,
   VerificationTier,
 } from './types';
+import { INITIAL_ELECTION_POLL } from './data/turkishParties';
 import {
   getStoredAppSettings,
   saveStoredAppSettings,
@@ -73,6 +77,7 @@ import {
   syncCommentSupportToFirestore,
   syncCommentToFirestore,
   syncItemToFirestore,
+  syncPollVoteToFirestore,
   syncProposalToFirestore,
   syncUpgradedVotesToFirestore,
   syncVoteToFirestore,
@@ -80,10 +85,15 @@ import {
 import { Header } from './components/Header';
 import { BrandLockup } from './components/BrandMark';
 import { FolderIcon } from './components/FolderIcon';
+import { PartyLogo } from './components/PartyLogo';
 import { ProposalCard } from './components/ProposalCard';
 import { ProposalDetail } from './components/ProposalDetail';
+import { PollDetail } from './components/PollDetail';
 import { VerificationModal } from './components/VerificationModal';
-import { CreateProposalModal } from './components/CreateProposalModal';
+import {
+  CreateProposalModal,
+  CreateProposalSubmission,
+} from './components/CreateProposalModal';
 import { AddItemModal } from './components/AddItemModal';
 import { AdminPanel } from './components/AdminPanel';
 import { ThemeConfigModal } from './components/ThemeConfigModal';
@@ -128,6 +138,7 @@ export default function App() {
   // Search & Filter state for Main Screen
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [contentKindFilter, setContentKindFilter] = useState<'all' | ContentKind>('all');
   const [sortOption, setSortOption] = useState<ProposalSortOption>('popular');
 
   // UI Helpers
@@ -202,17 +213,28 @@ export default function App() {
     setCitizen(loadedCitizen);
     applyThemeToDOM(loadedTheme);
 
-    // Ana sayfada YALNIZCA onaylı klasör başlıklarını ve tek belge sabitleri (settings/app_config) oku
+    // Ana sayfada YALNIZCA onaylı klasör/anket başlıklarını ve tek belge sabitleri (settings/app_config) oku
     Promise.all([fetchProposalsFromFirestore(), fetchAppSettingsFromFirestore()]).then(
       ([remote, remoteSettings]) => {
         setFirestoreState(remote.connectionState);
         if (remote.proposals && remote.proposals.length > 0) {
-          setProposals(remote.proposals);
-          saveProposals(remote.proposals);
+          const hasAnyPoll = remote.proposals.some((p) => p.kind === 'poll');
+          const mergedProposals = hasAnyPoll
+            ? remote.proposals
+            : [INITIAL_ELECTION_POLL, ...remote.proposals];
+          setProposals(mergedProposals);
+          saveProposals(mergedProposals);
         }
         if (remoteSettings) {
-          setAppSettings(remoteSettings);
-          saveStoredAppSettings(remoteSettings);
+          const mergedCategories = remoteSettings.categories.includes('Seçim & Siyaset')
+            ? remoteSettings.categories
+            : [...remoteSettings.categories, 'Seçim & Siyaset'];
+          const nextSettings: AppSettings = {
+            ...remoteSettings,
+            categories: mergedCategories,
+          };
+          setAppSettings(nextSettings);
+          saveStoredAppSettings(nextSettings);
         }
       }
     );
@@ -365,8 +387,12 @@ export default function App() {
     fetchAdminArchiveFromFirestore().then((adminArchive) => {
       setFirestoreState(adminArchive.connectionState);
       if (adminArchive.proposals && adminArchive.proposals.length > 0) {
-        setProposals(adminArchive.proposals);
-        saveProposals(adminArchive.proposals);
+        const hasAnyPoll = adminArchive.proposals.some((p) => p.kind === 'poll');
+        const mergedAdminProposals = hasAnyPoll
+          ? adminArchive.proposals
+          : [INITIAL_ELECTION_POLL, ...adminArchive.proposals];
+        setProposals(mergedAdminProposals);
+        saveProposals(mergedAdminProposals);
       }
       if (adminArchive.items && adminArchive.items.length > 0) {
         const normalized = adminArchive.items.map((item) =>
@@ -401,10 +427,25 @@ export default function App() {
     return map;
   }, [votes]);
 
-  // Per-proposal verified vote trust % (Tier 3 + Tier 4 share)
+  // Per-proposal/poll verified vote trust % (Tier 3 + Tier 4 share)
   const proposalTrustMap = useMemo(() => {
     const map: Record<string, number> = {};
     proposals.forEach((p) => {
+      if (p.kind === 'poll') {
+        const opts = p.pollOptions || [];
+        const total = opts.reduce((s, o) => s + o.votes, 0);
+        if (total === 0) {
+          map[p.id] = 100;
+          return;
+        }
+        const verified = opts.reduce(
+          (s, o) => s + (o.votesByTier?.tier3 || 0) + (o.votesByTier?.tier4 || 0),
+          0
+        );
+        map[p.id] = Math.round((verified / total) * 100);
+        return;
+      }
+
       const pItems = items.filter((i) => i.proposalId === p.id && i.status === 'approved');
       if (pItems.length === 0) {
         map[p.id] = 75;
@@ -445,15 +486,19 @@ export default function App() {
     return map;
   }, [proposals, items]);
 
-  // Featured Spotlight dossier (highest totalVotes among approved proposals)
+  // Featured Spotlight (Admin-pinned featuredProposalId first, else highest totalVotes among approved)
   const featuredProposal = useMemo(() => {
     const approved = proposals.filter((p) => p.status === 'approved');
     if (approved.length === 0) return null;
+    if (appSettings.featuredProposalId) {
+      const pinned = approved.find((p) => p.id === appSettings.featuredProposalId);
+      if (pinned) return pinned;
+    }
     return [...approved].sort((a, b) => b.totalVotes - a.totalVotes)[0];
-  }, [proposals]);
+  }, [proposals, appSettings.featuredProposalId]);
 
   const featuredSampleItem = useMemo(() => {
-    if (!featuredProposal) return null;
+    if (!featuredProposal || featuredProposal.kind === 'poll') return null;
     return (
       items.find((i) => i.proposalId === featuredProposal.id && i.status === 'approved') || null
     );
@@ -468,9 +513,13 @@ export default function App() {
     return Array.from(set);
   }, [appSettings.categories, proposals, isAdminView]);
 
-  // Filter and sort proposals
+  // Filter and sort proposals & polls
   const filteredAndSortedProposals = useMemo(() => {
     let list = proposals.filter((p) => p.status === 'approved' || isAdminView);
+
+    if (contentKindFilter !== 'all') {
+      list = list.filter((p) => (p.kind === 'poll' ? 'poll' : 'proposal') === contentKindFilter);
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -479,7 +528,12 @@ export default function App() {
           p.title.toLowerCase().includes(q) ||
           p.summary.toLowerCase().includes(q) ||
           p.category.toLowerCase().includes(q) ||
-          p.tags.some((t) => t.toLowerCase().includes(q))
+          p.tags.some((t) => t.toLowerCase().includes(q)) ||
+          (p.pollOptions || []).some(
+            (opt) =>
+              opt.label.toLowerCase().includes(q) ||
+              (opt.shortName || '').toLowerCase().includes(q)
+          )
       );
     }
 
@@ -499,7 +553,7 @@ export default function App() {
       if (sortOption === 'items_high') return b.itemsCount - a.itemsCount;
       return 0;
     });
-  }, [proposals, searchQuery, selectedCategory, sortOption, isAdminView]);
+  }, [proposals, searchQuery, selectedCategory, contentKindFilter, sortOption, isAdminView]);
 
   // Pending count for Admin badge
   const pendingCount = useMemo(() => {
@@ -520,16 +574,22 @@ export default function App() {
         upgradedCount,
         updatedVotes,
         updatedItems,
+        updatedProposals,
         touchedVoteRecords,
         touchedItems,
-      } = computeUpgradedVotesAndItems(votes, items, newProfile);
+        touchedPolls,
+      } = computeUpgradedVotesAndItems(votes, items, newProfile, proposals);
 
       if (upgradedCount > 0) {
         setVotes(updatedVotes);
         saveVotes(updatedVotes);
         setItems(updatedItems);
         saveItems(updatedItems);
-        syncUpgradedVotesToFirestore(touchedVoteRecords, touchedItems);
+        if (touchedPolls.length > 0) {
+          setProposals(updatedProposals);
+          saveProposals(updatedProposals);
+        }
+        syncUpgradedVotesToFirestore(touchedVoteRecords, touchedItems, touchedPolls);
 
         addSecurityLog(
           'Oylar Otomatik Yükseltildi',
@@ -749,6 +809,171 @@ export default function App() {
         `Oy veritabanına yazılamadı: ${syncRes.error || 'Sistem güvenlik kurallarını kontrol edin.'}`
       );
       return { ok: false, warning: syncRes.error };
+    }
+  };
+
+  // Handle tiered voting on a Poll option (with 1/day change limit + real Firestore persistence)
+  const handleVotePoll = async (
+    proposalId: string,
+    optionId: string
+  ): Promise<{ ok: boolean; warning?: string }> => {
+    const targetPoll = proposals.find((p) => p.id === proposalId && p.kind === 'poll');
+    if (!targetPoll || !targetPoll.pollOptions) return { ok: false };
+
+    const targetOption = targetPoll.pollOptions.find((o) => o.id === optionId);
+    if (!targetOption) return { ok: false };
+
+    const pollItemKey = `poll_${proposalId}`;
+    const existingVoteIndex = votes.findIndex((v) => v.itemId === pollItemKey);
+    const existingVote = existingVoteIndex >= 0 ? votes[existingVoteIndex] : null;
+
+    if (
+      existingVote &&
+      existingVote.pollOptionId === optionId &&
+      existingVote.tier === citizen.tier
+    ) {
+      return { ok: true };
+    }
+
+    const todayKey = getTodayDateKey();
+    const isChangingOption = Boolean(existingVote && existingVote.pollOptionId !== optionId);
+    const maxChangesPerDay = Math.max(1, appSettings.maxVoteChangesPerDay || 1);
+
+    if (!citizen.isAdmin && isChangingOption && existingVote) {
+      const usedToday =
+        existingVote.lastChangedDate === todayKey ? existingVote.changeCountToday ?? 1 : 0;
+      if (usedToday >= maxChangesPerDay) {
+        const warningMsg =
+          maxChangesPerDay === 1
+            ? 'Bu anketteki tercihinizi günde yalnızca 1 kez değiştirebilirsiniz. Günlük hakkınız doldu; yarın tekrar değişiklik yapabilirsiniz.'
+            : `Bu anket için günlük oy değiştirme limitinize (${usedToday}/${maxChangesPerDay}) ulaştınız. Yarın tekrar değiştirebilirsiniz.`;
+        addSecurityLog(
+          'Anket Oy Değiştirme Limiti',
+          `"${targetPoll.title}" anketinde aynı gün içinde ikinci kez tercih değiştirme denemesi engellendi.`
+        );
+        showToast(warningMsg);
+        return { ok: false, warning: warningMsg };
+      }
+    }
+
+    const currentBucket = tierKey(citizen.tier);
+    const prevBucket = existingVote ? tierKey(existingVote.tier) : null;
+
+    const updatedOptions: PollOption[] = targetPoll.pollOptions.map((opt) => {
+      let nextVotes = opt.votes;
+      const nextTierCounts = {
+        tier1: opt.votesByTier?.tier1 || 0,
+        tier2: opt.votesByTier?.tier2 || 0,
+        tier3: opt.votesByTier?.tier3 || 0,
+        tier4: opt.votesByTier?.tier4 || 0,
+      };
+
+      if (existingVote && existingVote.pollOptionId === opt.id && prevBucket) {
+        nextVotes = Math.max(0, nextVotes - 1);
+        nextTierCounts[prevBucket] = Math.max(0, nextTierCounts[prevBucket] - 1);
+      }
+      if (opt.id === optionId) {
+        nextVotes += 1;
+        nextTierCounts[currentBucket] += 1;
+      }
+
+      return {
+        ...opt,
+        votes: nextVotes,
+        votesByTier: nextTierCounts,
+      };
+    });
+
+    const totalVotes = updatedOptions.reduce((sum, o) => sum + o.votes, 0);
+    const maxOptionVotes = updatedOptions.reduce((max, o) => Math.max(max, o.votes), 0);
+    const approvalRate = totalVotes > 0 ? Math.round((maxOptionVotes / totalVotes) * 100) : 0;
+
+    const updatedPoll: Proposal = {
+      ...targetPoll,
+      pollOptions: updatedOptions,
+      itemsCount: updatedOptions.length,
+      totalVotes,
+      approvalRate,
+    };
+
+    const updatedProposals = proposals.map((p) => (p.id === proposalId ? updatedPoll : p));
+    setProposals(updatedProposals);
+    saveProposals(updatedProposals);
+
+    const voteId = existingVote
+      ? existingVote.id
+      : `v_poll_${proposalId}_${citizen.uid || citizen.deviceFingerprint.replace(/[^a-zA-Z0-9]/g, '')}`;
+
+    const nextLastChangedDate =
+      !citizen.isAdmin && isChangingOption ? todayKey : existingVote?.lastChangedDate;
+    const nextChangeCountToday =
+      !citizen.isAdmin && isChangingOption
+        ? existingVote?.lastChangedDate === todayKey
+          ? (existingVote.changeCountToday ?? 1) + 1
+          : 1
+        : existingVote?.changeCountToday;
+
+    const newVoteRecord: VoteRecord = {
+      id: voteId,
+      itemId: pollItemKey,
+      proposalId,
+      choice: 'accept',
+      pollOptionId: optionId,
+      tier: citizen.tier,
+      ...(citizen.uid ? { uid: citizen.uid } : {}),
+      timestamp: new Date().toISOString(),
+      ...(nextLastChangedDate ? { lastChangedDate: nextLastChangedDate } : {}),
+      ...(typeof nextChangeCountToday === 'number'
+        ? { changeCountToday: nextChangeCountToday }
+        : {}),
+      ipMasked: maskIP(citizen.ip),
+      deviceFingerprint: citizen.deviceFingerprint,
+      voterToken: citizen.tcknHash
+        ? formatHashPreview(citizen.tcknHash)
+        : citizen.uid || citizen.deviceFingerprint,
+      ...(citizen.tcknHash ? { tcknHashPreview: formatHashPreview(citizen.tcknHash) } : {}),
+    };
+
+    let updatedVoteRecords: VoteRecord[];
+    if (existingVoteIndex >= 0) {
+      updatedVoteRecords = [...votes];
+      updatedVoteRecords[existingVoteIndex] = newVoteRecord;
+    } else {
+      updatedVoteRecords = [newVoteRecord, ...votes];
+    }
+    setVotes(updatedVoteRecords);
+    saveVotes(updatedVoteRecords);
+
+    const optDisplay = targetOption.shortName || targetOption.label;
+    addSecurityLog(
+      isChangingOption
+        ? citizen.isAdmin
+          ? 'Anket Oyu Değiştirildi (Yönetici)'
+          : 'Anket Oyu Değiştirildi (Günlük 1/1)'
+        : 'Anket Oyu Kaydedildi',
+      `"${targetPoll.title}" anketinde "${optDisplay}" için Seviye ${citizen.tier} oy işlendi.`
+    );
+
+    const syncRes = await syncPollVoteToFirestore(newVoteRecord, updatedPoll);
+    if (syncRes.ok) {
+      showToast(
+        isChangingOption
+          ? citizen.isAdmin
+            ? `Tercihiniz "${optDisplay}" olarak güncellendi.`
+            : `Tercihiniz "${optDisplay}" olarak güncellendi (bugünkü değiştirme hakkınız kullanıldı).`
+          : `"${optDisplay}" için oyunuz Seviye ${citizen.tier} sınıfında kaydedildi.`
+      );
+      return { ok: true };
+    } else if (syncRes.voteSaved) {
+      showToast(
+        `Oyunuz kaydedildi ancak anket sayacı güncellenemedi: ${syncRes.error || 'Sistem kurallarını kontrol edin.'}`
+      );
+      return { ok: true };
+    } else {
+      showToast(
+        `Anket oyu yerel olarak işlendi (veritabanı senkronizasyonu bekliyor).`
+      );
+      return { ok: true };
     }
   };
 
@@ -1014,16 +1239,8 @@ export default function App() {
     showToast('Alternatif taslağa desteğiniz kaydedildi.');
   };
 
-  // Submit new proposal (Tier 4 + anti-spam daily quota & content validation)
-  const handleCreateProposal = (data: {
-    title: string;
-    category: string;
-    summary: string;
-    description: string;
-    tags: string[];
-    firstItemTitle: string;
-    firstItemContent: string;
-  }) => {
+  // Submit new Proposal (multi-article) OR Poll (multi-option) via 2-step wizard
+  const handleCreateContent = (data: CreateProposalSubmission) => {
     const actorKey = citizen.uid || citizen.deviceFingerprint;
     if (!citizen.isAdmin) {
       const rateCheck = checkActionRateLimit({
@@ -1033,14 +1250,18 @@ export default function App() {
         dailyLimit: appSettings.maxDailyProposalsPerUser,
       });
       if (!rateCheck.allowed) {
-        showToast(rateCheck.reason || 'Günlük yeni öneri limitinize ulaştınız.');
+        showToast(rateCheck.reason || 'Günlük yeni içerik ekleme limitinize ulaştınız.');
         return;
       }
 
+      const validationTargetText =
+        data.kind === 'proposal'
+          ? data.articles?.[0]?.content || data.summary
+          : data.summary;
       const contentCheck = validateContentAntiSpam({
-        text: data.firstItemContent,
-        minLength: 15,
-        fieldLabel: 'İlk madde metni',
+        text: validationTargetText,
+        minLength: 10,
+        fieldLabel: data.kind === 'proposal' ? 'İlk madde metni' : 'Anket özeti',
         actorKey,
         blockUrls: appSettings.blockUrlsInComments,
       });
@@ -1050,12 +1271,101 @@ export default function App() {
       }
     }
 
-    const newPropId = 'prop-' + Date.now();
+    const nowTs = Date.now();
+    const todayStr = new Date().toISOString().slice(0, 10);
     const initialStatus = citizen.isAdmin ? 'approved' : 'pending';
+    const slug = data.title
+      .toLowerCase()
+      .replace(/ğ/g, 'g')
+      .replace(/ü/g, 'u')
+      .replace(/ş/g, 's')
+      .replace(/ı/g, 'i')
+      .replace(/ö/g, 'o')
+      .replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+    if (data.kind === 'poll') {
+      const newPollId = 'poll-' + nowTs;
+      const builtOptions: PollOption[] = (data.pollOptions || []).map((opt, idx) => ({
+        id: `opt-${nowTs}-${idx + 1}`,
+        label: opt.label,
+        ...(opt.shortName ? { shortName: opt.shortName } : {}),
+        color: opt.color || '#166B45',
+        ...(opt.logoUrl ? { logoUrl: opt.logoUrl } : {}),
+        votes: 0,
+        votesByTier: { tier1: 0, tier2: 0, tier3: 0, tier4: 0 },
+      }));
+
+      const newPoll: Proposal = {
+        id: newPollId,
+        kind: 'poll',
+        title: data.title,
+        slug: slug || newPollId,
+        category: data.category,
+        summary: data.summary,
+        description: data.description,
+        authorName: citizen.fullName,
+        authorUid: citizen.uid,
+        authorTier: citizen.tier,
+        isAuthorVerified: citizen.tier === 4,
+        createdAt: todayStr,
+        status: initialStatus,
+        tags: data.tags,
+        totalVotes: 0,
+        approvalRate: 0,
+        itemsCount: builtOptions.length,
+        pollOptions: builtOptions,
+      };
+
+      const updatedProposals = [newPoll, ...proposals];
+      setProposals(updatedProposals);
+      saveProposals(updatedProposals);
+
+      if (!citizen.isAdmin) {
+        recordDailyAction({ actorKey, actionType: 'proposal', text: data.summary });
+      }
+      syncProposalToFirestore(newPoll);
+
+      addSecurityLog(
+        'Yeni Anket Oluşturuldu',
+        `"${data.title}" (${builtOptions.length} şık) oluşturuldu (${initialStatus}).`
+      );
+      showToast(
+        initialStatus === 'pending'
+          ? 'Yeni anketiniz yönetici onayına gönderildi.'
+          : 'Yeni anketiniz yayına alındı.'
+      );
+      return;
+    }
+
+    // Standard Proposal with 1..N articles
+    const newPropId = 'prop-' + nowTs;
+    const articles = data.articles && data.articles.length > 0 ? data.articles : [];
+    const emptyVotes = { accept: 0, reject: 0, abstain: 0 };
+
+    const newItems: ProposalItem[] = articles.map((art, idx) => ({
+      id: `item-${nowTs}-${idx + 1}`,
+      proposalId: newPropId,
+      itemNumber: idx + 1,
+      title: art.title,
+      content: art.content,
+      status: initialStatus,
+      createdAt: todayStr,
+      submittedBy: citizen.fullName,
+      submitterUid: citizen.uid,
+      isVerifiedSubmitter: citizen.tier === 4,
+      votes: { ...emptyVotes },
+      votesByTier: distributeInitialVotesByTier(emptyVotes),
+      commentsCount: 0,
+      alternativesCount: 0,
+    }));
+
     const newProposal: Proposal = {
       id: newPropId,
+      kind: 'proposal',
       title: data.title,
-      slug: data.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      slug: slug || newPropId,
       category: data.category,
       summary: data.summary,
       description: data.description,
@@ -1063,51 +1373,41 @@ export default function App() {
       authorUid: citizen.uid,
       authorTier: citizen.tier,
       isAuthorVerified: citizen.tier === 4,
-      createdAt: new Date().toISOString().slice(0, 10),
+      createdAt: todayStr,
       status: initialStatus,
       tags: data.tags,
       totalVotes: 0,
       approvalRate: 0,
-      itemsCount: 1,
-    };
-
-    const emptyVotes = { accept: 0, reject: 0, abstain: 0 };
-    const newItem: ProposalItem = {
-      id: 'item-' + Date.now(),
-      proposalId: newPropId,
-      itemNumber: 1,
-      title: data.firstItemTitle,
-      content: data.firstItemContent,
-      status: initialStatus,
-      createdAt: new Date().toISOString().slice(0, 10),
-      submittedBy: citizen.fullName,
-      submitterUid: citizen.uid,
-      isVerifiedSubmitter: citizen.tier === 4,
-      votes: emptyVotes,
-      votesByTier: distributeInitialVotesByTier(emptyVotes),
-      commentsCount: 0,
-      alternativesCount: 0,
+      itemsCount: newItems.length,
     };
 
     const updatedProposals = [newProposal, ...proposals];
-    const updatedItems = [newItem, ...items];
+    const updatedItems = [...newItems, ...items];
     setProposals(updatedProposals);
     setItems(updatedItems);
     saveProposals(updatedProposals);
     saveItems(updatedItems);
 
-    recordDailyAction({ actorKey, actionType: 'proposal', text: data.firstItemContent });
+    if (!citizen.isAdmin) {
+      recordDailyAction({
+        actorKey,
+        actionType: 'proposal',
+        text: newItems[0]?.content || data.summary,
+      });
+    }
     syncProposalToFirestore(newProposal);
-    syncItemToFirestore(newItem);
+    newItems.forEach((it) => {
+      void syncItemToFirestore(it);
+    });
 
     addSecurityLog(
-      'Yeni Klasör Teklifi (S4)',
-      `"${data.title}" oluşturuldu (${initialStatus}).`
+      'Yeni Öneri Oluşturuldu',
+      `"${data.title}" (${newItems.length} madde) oluşturuldu (${initialStatus}).`
     );
     showToast(
       initialStatus === 'pending'
-        ? 'Yeni öneri klasörü yönetici onayına gönderildi.'
-        : 'Yeni öneri klasörü yayına alındı.'
+        ? 'Yeni öneriniz yönetici onayına gönderildi.'
+        : 'Yeni öneriniz yayına alındı.'
     );
   };
 
@@ -1651,25 +1951,37 @@ export default function App() {
             onClose={() => setIsAdminView(false)}
           />
         ) : currentSelectedProposal ? (
-          <ProposalDetail
-            proposal={currentSelectedProposal}
-            items={items}
-            comments={comments}
-            citizen={citizen}
-            appSettings={appSettings}
-            userVotes={userVotesMap}
-            supportedAlternatives={supportedAlternatives}
-            onBack={() => setSelectedProposalId(null)}
-            onVote={handleVote}
-            onAddComment={handleAddComment}
-            onEditOwnComment={handleEditOwnComment}
-            onSupportAlternative={handleSupportAlternative}
-            onOpenVerification={() => setIsVerificationOpen(true)}
-            onOpenAddItem={(propId) => {
-              setAddItemProposalId(propId);
-              setIsAddItemOpen(true);
-            }}
-          />
+          currentSelectedProposal.kind === 'poll' ? (
+            <PollDetail
+              proposal={currentSelectedProposal}
+              citizen={citizen}
+              appSettings={appSettings}
+              userVote={userVotesMap[`poll_${currentSelectedProposal.id}`]}
+              onBack={() => setSelectedProposalId(null)}
+              onVotePoll={handleVotePoll}
+              onOpenVerification={() => setIsVerificationOpen(true)}
+            />
+          ) : (
+            <ProposalDetail
+              proposal={currentSelectedProposal}
+              items={items}
+              comments={comments}
+              citizen={citizen}
+              appSettings={appSettings}
+              userVotes={userVotesMap}
+              supportedAlternatives={supportedAlternatives}
+              onBack={() => setSelectedProposalId(null)}
+              onVote={handleVote}
+              onAddComment={handleAddComment}
+              onEditOwnComment={handleEditOwnComment}
+              onSupportAlternative={handleSupportAlternative}
+              onOpenVerification={() => setIsVerificationOpen(true)}
+              onOpenAddItem={(propId) => {
+                setAddItemProposalId(propId);
+                setIsAddItemOpen(true);
+              }}
+            />
+          )
         ) : (
           <>
             {/* ============ HERO SAHNESİ (Web'de %100 Tam Genişlik Üst Menüye Bitişik, Mobilde Kart) ============ */}
@@ -1836,133 +2148,245 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Featured Dossier Spotlight (only when no active search filter) */}
-                {featuredProposal && !searchQuery.trim() && selectedCategory === 'all' && (
-                  <div
-                    className="relative rounded-2xl border overflow-hidden bg-[var(--color-surface)] shadow-sm"
-                    style={{ borderColor: 'var(--color-accent-secondary-border)' }}
-                  >
-                    <div
-                      className="absolute inset-0 pointer-events-none opacity-60"
-                      style={{
-                        background:
-                          'linear-gradient(115deg, var(--color-accent) 0%, transparent 56%)',
-                      }}
-                    />
-                    <div className="relative p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-[1fr_200px] gap-4 sm:gap-7 items-center">
-                      <div className="space-y-3 sm:space-y-3.5 min-w-0">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start sm:items-center gap-3 min-w-0">
-                            <FolderIcon itemsCount={featuredProposal.itemsCount} />
-                            <div className="min-w-0">
-                              <div
-                                className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-widest truncate"
-                                style={{ color: 'var(--color-accent-secondary-text)' }}
-                              >
-                                Öne Çıkan Dosya · {featuredProposal.category}
+                {/* Featured Spotlight (Proposal OR Poll, admin-selectable via Yönetim -> Öneri ve Anketler) */}
+                {featuredProposal &&
+                  !searchQuery.trim() &&
+                  selectedCategory === 'all' &&
+                  contentKindFilter === 'all' && (() => {
+                    const isFeaturedPoll = featuredProposal.kind === 'poll';
+                    const featuredOptions = featuredProposal.pollOptions || [];
+                    const previewOptions = [...featuredOptions]
+                      .sort((a, b) => b.votes - a.votes)
+                      .slice(0, 4);
+
+                    return (
+                      <div
+                        className="relative rounded-2xl border overflow-hidden bg-[var(--color-surface)] shadow-sm"
+                        style={{ borderColor: 'var(--color-accent-secondary-border)' }}
+                      >
+                        <div
+                          className="absolute inset-0 pointer-events-none opacity-60"
+                          style={{
+                            background:
+                              'linear-gradient(115deg, var(--color-accent) 0%, transparent 56%)',
+                          }}
+                        />
+                        <div className="relative p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-[1fr_200px] gap-4 sm:gap-7 items-center">
+                          <div className="space-y-3 sm:space-y-3.5 min-w-0">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                                {isFeaturedPoll ? (
+                                  <div
+                                    className="w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 shadow-xs"
+                                    style={{
+                                      backgroundColor: 'var(--color-accent-secondary)',
+                                      borderColor: 'var(--color-accent-secondary-border)',
+                                      color: 'var(--color-accent-secondary-text)',
+                                    }}
+                                  >
+                                    <BarChart3 className="w-6 h-6" />
+                                  </div>
+                                ) : (
+                                  <FolderIcon itemsCount={featuredProposal.itemsCount} />
+                                )}
+                                <div className="min-w-0">
+                                  <div
+                                    className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-widest truncate"
+                                    style={{ color: 'var(--color-accent-secondary-text)' }}
+                                  >
+                                    {isFeaturedPoll ? 'Öne Çıkan Anket' : 'Öne Çıkan Dosya'} ·{' '}
+                                    {featuredProposal.category}
+                                  </div>
+                                  <h2 className="font-heading font-bold text-base sm:text-2xl text-[var(--color-text-primary)] leading-snug mt-0.5">
+                                    {featuredProposal.title}
+                                  </h2>
+                                </div>
                               </div>
-                              <h2 className="font-heading font-bold text-base sm:text-2xl text-[var(--color-text-primary)] leading-snug mt-0.5">
-                                {featuredProposal.title}
-                              </h2>
+
+                              {/* Compact Inline Metric Badge on Mobile (< lg) */}
+                              <div className="lg:hidden shrink-0 flex flex-col items-center justify-center w-14 h-14 rounded-2xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] tabular-nums">
+                                <span
+                                  className="font-heading text-base font-bold leading-none"
+                                  style={{ color: 'var(--color-accent-secondary-text)' }}
+                                >
+                                  {isFeaturedPoll
+                                    ? featuredProposal.totalVotes > 0
+                                      ? `%${featuredProposal.approvalRate}`
+                                      : featuredOptions.length
+                                    : `%${featuredProposal.approvalRate}`}
+                                </span>
+                                <span
+                                  className="text-[9px] font-bold uppercase tracking-wider mt-0.5 opacity-80"
+                                  style={{ color: 'var(--color-accent-secondary-text)' }}
+                                >
+                                  {isFeaturedPoll
+                                    ? featuredProposal.totalVotes > 0
+                                      ? 'Lider'
+                                      : 'Şık'
+                                    : 'Kabul'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className="text-[13px] sm:text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl line-clamp-2 sm:line-clamp-none">
+                              {featuredProposal.summary}
+                            </p>
+
+                            {isFeaturedPoll && previewOptions.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                {previewOptions.map((opt) => (
+                                  <div
+                                    key={opt.id}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[11px] font-semibold text-[var(--color-text-primary)]"
+                                  >
+                                    <PartyLogo
+                                      logoId={opt.logoId}
+                                      logoUrl={opt.logoUrl}
+                                      shortName={opt.shortName || opt.label}
+                                      color={opt.color || '#166B45'}
+                                      size={20}
+                                    />
+                                    <span className="truncate max-w-[115px]">
+                                      {opt.shortName || opt.label}
+                                    </span>
+                                    {featuredProposal.totalVotes > 0 && (
+                                      <span className="text-[10.5px] font-bold text-[var(--color-accent-secondary-text)] tabular-nums">
+                                        %{Math.round((opt.votes / featuredProposal.totalVotes) * 100)}
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                                {featuredOptions.length > previewOptions.length && (
+                                  <span className="text-[11px] font-semibold text-[var(--color-text-muted)] px-1">
+                                    +{featuredOptions.length - previewOptions.length} parti daha
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {!isFeaturedPoll && featuredSampleItem && (
+                              <blockquote
+                                className="hidden sm:block px-4 py-3 rounded-r-xl bg-[var(--color-surface-subtle)] border-l-[3px] font-serif-official text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl"
+                                style={{ borderLeftColor: 'var(--color-accent-secondary-solid)' }}
+                              >
+                                Madde {featuredSampleItem.itemNumber}: “{featuredSampleItem.content}”
+                              </blockquote>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedProposalId(featuredProposal.id)}
+                                className="memleket-btn-decision w-full sm:w-auto justify-center px-4 h-10 sm:h-9 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <span>
+                                  {isFeaturedPoll
+                                    ? 'Ankete Katıl ve Oy Ver'
+                                    : 'Klasörü İncele ve Oyla'}
+                                </span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="text-[11.5px] sm:text-xs text-[var(--color-text-muted)] tabular-nums">
+                                {isFeaturedPoll
+                                  ? `${featuredOptions.length} seçenek · ${featuredProposal.totalVotes.toLocaleString('tr-TR')} oy`
+                                  : `${featuredProposal.itemsCount} madde · ${featuredProposal.totalVotes.toLocaleString('tr-TR')} oy`}
+                                {(!isFeaturedPoll || featuredProposal.totalVotes > 0) && (
+                                  <>
+                                    {' · '}
+                                    <strong style={{ color: 'var(--color-accent-secondary-text)' }}>
+                                      %{proposalTrustMap[featuredProposal.id] || 75} doğrulanmış
+                                    </strong>
+                                  </>
+                                )}
+                              </span>
                             </div>
                           </div>
 
-                          {/* Compact Inline Approval Badge on Mobile (< lg) */}
-                          <div className="lg:hidden shrink-0 flex flex-col items-center justify-center w-14 h-14 rounded-2xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] tabular-nums">
-                            <span
-                              className="font-heading text-base font-bold leading-none"
-                              style={{ color: 'var(--color-accent-secondary-text)' }}
-                            >
-                              %{featuredProposal.approvalRate}
-                            </span>
-                            <span
-                              className="text-[9px] font-bold uppercase tracking-wider mt-0.5 opacity-80"
-                              style={{ color: 'var(--color-accent-secondary-text)' }}
-                            >
-                              Kabul
-                            </span>
-                          </div>
-                        </div>
-
-                        <p className="text-[13px] sm:text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl line-clamp-2 sm:line-clamp-none">
-                          {featuredProposal.summary}
-                        </p>
-
-                        {featuredSampleItem && (
-                          <blockquote
-                            className="hidden sm:block px-4 py-3 rounded-r-xl bg-[var(--color-surface-subtle)] border-l-[3px] font-serif-official text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-2xl"
-                            style={{ borderLeftColor: 'var(--color-accent-secondary-solid)' }}
-                          >
-                            Madde {featuredSampleItem.itemNumber}: “{featuredSampleItem.content}”
-                          </blockquote>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedProposalId(featuredProposal.id)}
-                            className="memleket-btn-decision w-full sm:w-auto justify-center px-4 h-10 sm:h-9 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <span>Klasörü İncele ve Oyla</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="text-[11.5px] sm:text-xs text-[var(--color-text-muted)] tabular-nums">
-                            {featuredProposal.itemsCount} madde ·{' '}
-                            {featuredProposal.totalVotes.toLocaleString('tr-TR')} oy ·{' '}
-                            <strong style={{ color: 'var(--color-accent-secondary-text)' }}>
-                              %{proposalTrustMap[featuredProposal.id] || 75} doğrulanmış
-                            </strong>
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Circular SVG Approval Gauge (Desktop lg+) */}
-                      <div className="hidden lg:flex flex-col items-center">
-                        <div className="relative w-40 h-40">
-                          <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
-                            <circle
-                              cx="60"
-                              cy="60"
-                              r="54"
-                              fill="none"
-                              stroke="var(--color-surface-subtle)"
-                              strokeWidth="10"
-                            />
-                            <circle
-                              cx="60"
-                              cy="60"
-                              r="54"
-                              fill="none"
-                              stroke="var(--color-accent-secondary-solid)"
-                              strokeWidth="10"
-                              strokeLinecap="round"
-                              strokeDasharray={`${featuredDash} ${gaugeCircumference}`}
-                              className="transition-all duration-700"
-                            />
-                          </svg>
-                          <div className="absolute inset-0 flex flex-col items-center justify-center">
-                            <span className="font-heading text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-                              %{featuredProposal.approvalRate}
-                            </span>
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
-                              Ortalama Kabul
-                            </span>
+                          {/* Circular SVG Gauge (Desktop lg+) */}
+                          <div className="hidden lg:flex flex-col items-center">
+                            <div className="relative w-40 h-40">
+                              <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+                                <circle
+                                  cx="60"
+                                  cy="60"
+                                  r="54"
+                                  fill="none"
+                                  stroke="var(--color-surface-subtle)"
+                                  strokeWidth="10"
+                                />
+                                <circle
+                                  cx="60"
+                                  cy="60"
+                                  r="54"
+                                  fill="none"
+                                  stroke="var(--color-accent-secondary-solid)"
+                                  strokeWidth="10"
+                                  strokeLinecap="round"
+                                  strokeDasharray={`${
+                                    isFeaturedPoll && featuredProposal.totalVotes === 0
+                                      ? gaugeCircumference * 0.25
+                                      : featuredDash
+                                  } ${gaugeCircumference}`}
+                                  className="transition-all duration-700"
+                                />
+                              </svg>
+                              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                                <span className="font-heading text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
+                                  {isFeaturedPoll
+                                    ? featuredProposal.totalVotes > 0
+                                      ? `%${featuredProposal.approvalRate}`
+                                      : featuredOptions.length
+                                    : `%${featuredProposal.approvalRate}`}
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
+                                  {isFeaturedPoll
+                                    ? featuredProposal.totalVotes > 0
+                                      ? 'Önde Gelen'
+                                      : 'Aktif Parti'
+                                    : 'Ortalama Kabul'}
+                                </span>
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </div>
+                    );
+                  })()}
+
+                {/* Single-Column List Header with Öneri / Anket Quick Filter */}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-1">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <div className="flex items-baseline gap-2">
+                      <h2 className="text-xs font-bold uppercase tracking-widest text-[var(--color-text-secondary)]">
+                        Öneriler ve Anketler
+                      </h2>
+                      <span className="text-xs text-[var(--color-text-muted)] tabular-nums">
+                        ({filteredAndSortedProposals.length})
+                      </span>
                     </div>
-                  </div>
-                )}
 
-                {/* Single-Column Folder List Header */}
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5 pt-1">
-                  <div className="flex items-baseline gap-2.5">
-                    <h2 className="text-xs font-bold uppercase tracking-widest text-[var(--color-text-secondary)]">
-                      Öneri Klasörleri
-                    </h2>
-                    <span className="text-xs text-[var(--color-text-muted)] tabular-nums">
-                      ({filteredAndSortedProposals.length})
-                    </span>
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+                      {(
+                        [
+                          { id: 'all', label: 'Tümü' },
+                          { id: 'proposal', label: 'Öneriler' },
+                          { id: 'poll', label: 'Anketler' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setContentKindFilter(tab.id)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                            contentKindFilter === tab.id
+                              ? 'bg-[var(--color-accent-secondary)] text-[var(--color-accent-secondary-text)]'
+                              : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   {citizen.tier < 4 && (
                     <button
@@ -2236,7 +2660,7 @@ export default function App() {
         defaultTags={appSettings.defaultTags}
         minTierToPropose={appSettings.minTierToPropose}
         onOpenVerification={() => setIsVerificationOpen(true)}
-        onSubmitProposal={handleCreateProposal}
+        onSubmitContent={handleCreateContent}
       />
 
       {addItemProposalId && (

@@ -1,9 +1,12 @@
 import { Proposal, ProposalItem, ItemComment } from '../types';
 import { distributeInitialVotesByTier } from '../utils/tcknValidator';
+import { INITIAL_ELECTION_POLL } from './turkishParties';
 
 export const INITIAL_PROPOSALS: Proposal[] = [
+  INITIAL_ELECTION_POLL,
   {
     id: 'prop-anayasa-1',
+    kind: 'proposal',
     title: 'Türkiye Cumhuriyeti Anayasası (Demokratik Katılım ve Reform İncelemesi)',
     slug: 'turkiye-cumhuriyeti-anayasasi',
     category: 'Anayasa & Hukuk',

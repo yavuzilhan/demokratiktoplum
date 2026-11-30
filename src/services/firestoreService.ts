@@ -519,18 +519,63 @@ export async function syncVoteToFirestore(
 }
 
 /**
+ * Anket oyunu (`votes/{voteId}`) ve anket şık sayaçlarını (`proposals/{proposalId}`) Firestore'a yazar.
+ */
+export async function syncPollVoteToFirestore(
+  vote: VoteRecord,
+  updatedPoll: Proposal
+): Promise<{ ok: boolean; voteSaved: boolean; countersUpdated: boolean; error?: string }> {
+  const cleanVote = stripUndefined(vote);
+  let voteSaved = false;
+
+  try {
+    await setDoc(doc(db, 'votes', vote.id), cleanVote, { merge: true });
+    voteSaved = true;
+  } catch (error) {
+    logStructuredError(error, OperationType.WRITE, `votes/${vote.id}`);
+    return {
+      ok: false,
+      voteSaved: false,
+      countersUpdated: false,
+      error: extractReadableError(error),
+    };
+  }
+
+  try {
+    await updateDoc(doc(db, 'proposals', updatedPoll.id), {
+      pollOptions: stripUndefined(updatedPoll.pollOptions || []),
+      totalVotes: updatedPoll.totalVotes,
+      approvalRate: updatedPoll.approvalRate,
+    });
+    return { ok: true, voteSaved: true, countersUpdated: true };
+  } catch (error) {
+    logStructuredError(error, OperationType.UPDATE, `proposals/${updatedPoll.id}`);
+    return {
+      ok: false,
+      voteSaved,
+      countersUpdated: false,
+      error: extractReadableError(error),
+    };
+  }
+}
+
+/**
  * KULLANICI DOĞRULAMA SEVİYESİ YÜKSELDİĞİNDE GEÇMİŞ OYLARI OTOMATİK YÜKSELTİR
+ * (Hem öneri maddeleri hem anket oyları için çalışır)
  */
 export function computeUpgradedVotesAndItems(
   votes: VoteRecord[],
   items: ProposalItem[],
-  newProfile: CitizenProfile
+  newProfile: CitizenProfile,
+  proposals: Proposal[] = []
 ): {
   upgradedCount: number;
   updatedVotes: VoteRecord[];
   updatedItems: ProposalItem[];
+  updatedProposals: Proposal[];
   touchedVoteRecords: VoteRecord[];
   touchedItems: ProposalItem[];
+  touchedPolls: Proposal[];
 } {
   const newTier = newProfile.tier;
   let upgradedCount = 0;
@@ -548,22 +593,49 @@ export function computeUpgradedVotesAndItems(
     });
   });
 
+  const pollsMap = new Map<string, Proposal>();
+  proposals.forEach((p) => {
+    if (p.kind === 'poll' && Array.isArray(p.pollOptions)) {
+      pollsMap.set(p.id, {
+        ...p,
+        pollOptions: p.pollOptions.map((opt) => ({
+          ...opt,
+          votesByTier: { ...opt.votesByTier },
+        })),
+      });
+    }
+  });
+
   const touchedVoteRecords: VoteRecord[] = [];
   const touchedItemIds = new Set<string>();
+  const touchedPollIds = new Set<string>();
 
   const updatedVotes = votes.map((vote) => {
     if (vote.tier >= newTier) return vote;
 
-    const targetItem = itemsMap.get(vote.itemId);
-    if (targetItem) {
-      const oldBucket = tierKey(vote.tier);
-      const newBucket = tierKey(newTier);
-      targetItem.votesByTier[oldBucket][vote.choice] = Math.max(
-        0,
-        targetItem.votesByTier[oldBucket][vote.choice] - 1
-      );
-      targetItem.votesByTier[newBucket][vote.choice] += 1;
-      touchedItemIds.add(targetItem.id);
+    const oldBucket = tierKey(vote.tier);
+    const newBucket = tierKey(newTier);
+
+    if (vote.pollOptionId) {
+      const targetPoll = pollsMap.get(vote.proposalId);
+      if (targetPoll && targetPoll.pollOptions) {
+        const opt = targetPoll.pollOptions.find((o) => o.id === vote.pollOptionId);
+        if (opt) {
+          opt.votesByTier[oldBucket] = Math.max(0, opt.votesByTier[oldBucket] - 1);
+          opt.votesByTier[newBucket] += 1;
+          touchedPollIds.add(targetPoll.id);
+        }
+      }
+    } else {
+      const targetItem = itemsMap.get(vote.itemId);
+      if (targetItem) {
+        targetItem.votesByTier[oldBucket][vote.choice] = Math.max(
+          0,
+          targetItem.votesByTier[oldBucket][vote.choice] - 1
+        );
+        targetItem.votesByTier[newBucket][vote.choice] += 1;
+        touchedItemIds.add(targetItem.id);
+      }
     }
 
     upgradedCount += 1;
@@ -582,22 +654,29 @@ export function computeUpgradedVotesAndItems(
   });
 
   const updatedItems = items.map((item) => itemsMap.get(item.id) || item);
+  const updatedProposals = proposals.map((p) => pollsMap.get(p.id) || p);
   const touchedItems = Array.from(touchedItemIds)
     .map((id) => itemsMap.get(id))
     .filter((i): i is ProposalItem => Boolean(i));
+  const touchedPolls = Array.from(touchedPollIds)
+    .map((id) => pollsMap.get(id))
+    .filter((p): p is Proposal => Boolean(p));
 
   return {
     upgradedCount,
     updatedVotes,
     updatedItems,
+    updatedProposals,
     touchedVoteRecords,
     touchedItems,
+    touchedPolls,
   };
 }
 
 export async function syncUpgradedVotesToFirestore(
   touchedVotes: VoteRecord[],
-  touchedItems: ProposalItem[]
+  touchedItems: ProposalItem[],
+  touchedPolls: Proposal[] = []
 ): Promise<void> {
   if (touchedVotes.length === 0) return;
   try {
@@ -608,6 +687,11 @@ export async function syncUpgradedVotesToFirestore(
     touchedItems.forEach((item) => {
       batch.update(doc(db, 'items', item.id), {
         votesByTier: stripUndefined(item.votesByTier),
+      });
+    });
+    touchedPolls.forEach((poll) => {
+      batch.update(doc(db, 'proposals', poll.id), {
+        pollOptions: stripUndefined(poll.pollOptions || []),
       });
     });
     await batch.commit();

@@ -9,6 +9,7 @@ import {
   AppSettings,
 } from '../types';
 import { INITIAL_PROPOSALS, INITIAL_ITEMS, INITIAL_COMMENTS } from '../data/initialData';
+import { INITIAL_ELECTION_POLL, INITIAL_ELECTION_POLL_ID } from '../data/turkishParties';
 import { DEFAULT_APP_SETTINGS } from '../data/defaultSettings';
 import {
   buildDeviceKey,
@@ -32,6 +33,7 @@ const STORAGE_KEYS = {
   TCKN_HASHES: 'dt_tckn_hashes_v2',
   APP_SETTINGS: 'dt_app_settings_v1',
   SUPPORTED_ALTS: 'dt_supported_alts_v1',
+  ELECTION_POLL_MIGRATED: 'dt_election_poll_seeded_v1',
 };
 
 export function getStoredProposals(): Proposal[] {
@@ -39,10 +41,19 @@ export function getStoredProposals(): Proposal[] {
   const data = localStorage.getItem(STORAGE_KEYS.PROPOSALS);
   if (!data) {
     localStorage.setItem(STORAGE_KEYS.PROPOSALS, JSON.stringify(INITIAL_PROPOSALS));
+    localStorage.setItem(STORAGE_KEYS.ELECTION_POLL_MIGRATED, '1');
     return INITIAL_PROPOSALS;
   }
   try {
-    return JSON.parse(data);
+    const parsed: Proposal[] = JSON.parse(data);
+    const alreadyMigrated = localStorage.getItem(STORAGE_KEYS.ELECTION_POLL_MIGRATED) === '1';
+    if (!alreadyMigrated && !parsed.some((p) => p.id === INITIAL_ELECTION_POLL_ID)) {
+      const merged = [INITIAL_ELECTION_POLL, ...parsed];
+      localStorage.setItem(STORAGE_KEYS.PROPOSALS, JSON.stringify(merged));
+      localStorage.setItem(STORAGE_KEYS.ELECTION_POLL_MIGRATED, '1');
+      return merged;
+    }
+    return parsed;
   } catch {
     return INITIAL_PROPOSALS;
   }
@@ -100,13 +111,14 @@ export function getStoredAppSettings(): AppSettings {
   if (!raw) return DEFAULT_APP_SETTINGS;
   try {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const rawCategories =
+      Array.isArray(parsed.categories) && parsed.categories.length > 0
+        ? parsed.categories
+        : DEFAULT_APP_SETTINGS.categories;
     return {
       ...DEFAULT_APP_SETTINGS,
       ...parsed,
-      categories:
-        Array.isArray(parsed.categories) && parsed.categories.length > 0
-          ? parsed.categories
-          : DEFAULT_APP_SETTINGS.categories,
+      categories: rawCategories,
       defaultTags:
         Array.isArray(parsed.defaultTags) && parsed.defaultTags.length > 0
           ? parsed.defaultTags

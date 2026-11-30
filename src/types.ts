@@ -5,6 +5,8 @@
 
 export type ModerationStatus = 'approved' | 'pending' | 'rejected';
 
+export type ContentKind = 'proposal' | 'poll';
+
 export type VoteChoice = 'accept' | 'reject' | 'abstain';
 
 export type CommentType = 'comment' | 'alternative';
@@ -35,6 +37,25 @@ export interface TierVoteBreakdown {
   tier4: VoteCounts;
 }
 
+export interface PollOptionTierCounts {
+  tier1: number;
+  tier2: number;
+  tier3: number;
+  tier4: number;
+}
+
+export interface PollOption {
+  id: string;
+  label: string;
+  shortName?: string;
+  description?: string;
+  logoUrl?: string;
+  logoId?: string;
+  color?: string;
+  votes: number;
+  votesByTier: PollOptionTierCounts;
+}
+
 export interface ProposalItem {
   id: string;
   proposalId: string;
@@ -54,6 +75,7 @@ export interface ProposalItem {
 
 export interface Proposal {
   id: string;
+  kind?: ContentKind; // Varsayılan: 'proposal' | Çoktan seçmeli anket: 'poll'
   title: string;
   slug: string;
   category: string;
@@ -67,8 +89,9 @@ export interface Proposal {
   status: ModerationStatus;
   tags: string[];
   totalVotes: number;
-  approvalRate: number; // 0 - 100
-  itemsCount: number;
+  approvalRate: number; // Önerilerde 0 - 100 kabul oranı; anketlerde öndeki şıkkın yüzdesi
+  itemsCount: number; // Önerilerde madde sayısı; anketlerde şık sayısı
+  pollOptions?: PollOption[];
 }
 
 export interface ItemComment {
@@ -94,9 +117,11 @@ export interface ItemComment {
 
 export interface VoteRecord {
   id: string;
-  itemId: string;
+  itemId: string; // Öneri maddesi ID'si veya anket için 'poll_' + proposalId
   proposalId: string;
   choice: VoteChoice;
+  /** Anket oylamalarında seçilen şık ID'si */
+  pollOptionId?: string;
   tier: VerificationTier;
   uid?: string;
   timestamp: string;
@@ -151,7 +176,7 @@ export type ProposalSortOption =
   | 'approval_high'    // En Yüksek Kabul Oranı
   | 'votes_high'       // En Çok Oy Alanlar
   | 'newest'           // En Yeni Eklenenler
-  | 'items_high';      // Madde Sayısına Göre
+  | 'items_high';      // Madde / Şık Sayısına Göre
 
 export type ItemSortOption =
   | 'number'           // Madde Sırasına Göre (1, 2, 3...)
@@ -165,6 +190,8 @@ export interface AppSettings {
   defaultTags: string[];
   platformSubtitle: string;
   heroDescription: string;
+  /** Yöneticinin ana sayfada Öne Çıkan olarak sabitlediği öneri veya anket ID'si (boşsa otomatik en çok oy alan) */
+  featuredProposalId?: string;
   tier2MaxAccountsPerDevice: number;
   minTierToComment: VerificationTier;
   minTierToPropose: VerificationTier;

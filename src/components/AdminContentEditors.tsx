@@ -1,6 +1,17 @@
-import React, { useState } from 'react';
-import { Check, Save, Trash2, X, AlertTriangle } from 'lucide-react';
-import { ItemComment, Proposal, ProposalItem } from '../types';
+import React, { useState, useMemo } from 'react';
+import {
+  Check,
+  Save,
+  Trash2,
+  X,
+  AlertTriangle,
+  Plus,
+  ArrowUp,
+  ArrowDown,
+  Search,
+} from 'lucide-react';
+import { ItemComment, PollOption, Proposal, ProposalItem } from '../types';
+import { PartyLogo } from './PartyLogo';
 
 type SaveResult = Promise<{ ok: boolean; error?: string }>;
 
@@ -36,6 +47,8 @@ export const ProposalEditForm: React.FC<ProposalEditFormProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isPoll = proposal.kind === 'poll';
+
   const categoryOptions = categories.includes(category)
     ? categories
     : [category, ...categories];
@@ -45,7 +58,7 @@ export const ProposalEditForm: React.FC<ProposalEditFormProps> = ({
     const cleanSummary = summary.trim();
     const cleanAuthor = authorName.trim();
     if (cleanTitle.length < 4) {
-      setError('Klasör başlığı en az 4 karakter olmalıdır.');
+      setError(`${isPoll ? 'Anket' : 'Öneri'} başlığı en az 4 karakter olmalıdır.`);
       return null;
     }
     if (cleanSummary.length < 4) {
@@ -53,7 +66,7 @@ export const ProposalEditForm: React.FC<ProposalEditFormProps> = ({
       return null;
     }
     if (cleanAuthor.length < 2) {
-      setError('Öneri sahibi adı en az 2 karakter olmalıdır.');
+      setError('Sahip / kurum adı en az 2 karakter olmalıdır.');
       return null;
     }
     const tags = tagsText
@@ -124,7 +137,7 @@ export const ProposalEditForm: React.FC<ProposalEditFormProps> = ({
     <div className="p-3 sm:p-4 rounded-xl border border-[var(--color-accent-secondary-border)] bg-[var(--color-surface)] space-y-3.5">
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-border)]">
         <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent-secondary-text)]">
-          Klasör Bilgilerini Düzenle
+          {isPoll ? 'Anket Bilgilerini Düzenle' : 'Öneri Bilgilerini Düzenle'}
         </span>
         <button
           type="button"
@@ -145,7 +158,7 @@ export const ProposalEditForm: React.FC<ProposalEditFormProps> = ({
 
       <div className="space-y-1">
         <label className="block text-[11px] font-semibold text-[var(--color-text-secondary)]">
-          Klasör Başlığı
+          {isPoll ? 'Anket Başlığı / Sorusu' : 'Öneri Başlığı'}
         </label>
         <input
           type="text"
@@ -299,12 +312,12 @@ export const ProposalEditForm: React.FC<ProposalEditFormProps> = ({
                 className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--color-vote-reject-text)] hover:bg-[var(--color-vote-reject)]/10 inline-flex items-center gap-1 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Klasörü Sil</span>
+                <span>{isPoll ? 'Anketi Sil' : 'Öneriyi Sil'}</span>
               </button>
             ) : (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="text-[var(--color-vote-reject-text)] font-semibold">
-                  Maddeleriyle silinsin mi?
+                  {isPoll ? 'Şıklarıyla silinsin mi?' : 'Maddeleriyle silinsin mi?'}
                 </span>
                 <button
                   type="button"
@@ -850,3 +863,315 @@ export const CommentEditForm: React.FC<CommentEditFormProps> = ({
     </div>
   );
 };
+
+// =====================================================================
+// 4. POLL OPTIONS INLINE CMS EDITOR
+// =====================================================================
+interface PollOptionsEditorProps {
+  proposal: Proposal;
+  onSave: (updated: Proposal) => SaveResult;
+}
+
+const OPTION_PALETTE = [
+  '#166B45',
+  '#E30A17',
+  '#F59E0B',
+  '#00AEEF',
+  '#7C3AED',
+  '#1E3A8A',
+  '#D97706',
+  '#0F766E',
+  '#BE123C',
+  '#475569',
+];
+
+export const PollOptionsEditor: React.FC<PollOptionsEditorProps> = ({
+  proposal,
+  onSave,
+}) => {
+  const [options, setOptions] = useState<PollOption[]>(() => proposal.pollOptions || []);
+  const [search, setSearch] = useState('');
+  const [newLabel, setNewLabel] = useState('');
+  const [newShortName, setNewShortName] = useState('');
+  const [newColor, setNewColor] = useState(
+    OPTION_PALETTE[(proposal.pollOptions?.length || 0) % OPTION_PALETTE.length]
+  );
+  const [newLogoUrl, setNewLogoUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  const filteredOptions = useMemo(() => {
+    if (!search.trim()) return options;
+    const q = search.toLocaleLowerCase('tr-TR');
+    return options.filter(
+      (opt) =>
+        opt.label.toLocaleLowerCase('tr-TR').includes(q) ||
+        (opt.shortName || '').toLocaleLowerCase('tr-TR').includes(q)
+    );
+  }, [options, search]);
+
+  const handleUpdateOption = (id: string, patch: Partial<PollOption>) => {
+    setOptions((prev) => prev.map((opt) => (opt.id === id ? { ...opt, ...patch } : opt)));
+    setFeedback(null);
+  };
+
+  const handleMoveOption = (id: string, direction: -1 | 1) => {
+    setOptions((prev) => {
+      const idx = prev.findIndex((o) => o.id === id);
+      const target = idx + direction;
+      if (idx < 0 || target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+    setFeedback(null);
+  };
+
+  const handleRemoveOption = (id: string) => {
+    if (options.length <= 2) {
+      setFeedback({ type: 'error', text: 'Bir ankette en az 2 şık bulunmalıdır.' });
+      return;
+    }
+    setOptions((prev) => prev.filter((o) => o.id !== id));
+    setFeedback(null);
+  };
+
+  const handleAddOption = () => {
+    const cleanLabel = newLabel.trim();
+    if (cleanLabel.length < 2) {
+      setFeedback({ type: 'error', text: 'Yeni şık adı en az 2 karakter olmalıdır.' });
+      return;
+    }
+    if (options.length >= 60) {
+      setFeedback({ type: 'error', text: 'Bir ankette en fazla 60 şık bulunabilir.' });
+      return;
+    }
+    const nextOption: PollOption = {
+      id: `opt-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      label: cleanLabel,
+      ...(newShortName.trim() ? { shortName: newShortName.trim() } : {}),
+      color: newColor,
+      ...(newLogoUrl.trim() ? { logoUrl: newLogoUrl.trim() } : {}),
+      votes: 0,
+      votesByTier: { tier1: 0, tier2: 0, tier3: 0, tier4: 0 },
+    };
+    setOptions((prev) => [...prev, nextOption]);
+    setNewLabel('');
+    setNewShortName('');
+    setNewLogoUrl('');
+    setNewColor(OPTION_PALETTE[(options.length + 1) % OPTION_PALETTE.length]);
+    setFeedback(null);
+  };
+
+  const handleSaveAll = async () => {
+    if (options.length < 2) {
+      setFeedback({ type: 'error', text: 'En az 2 şık gereklidir.' });
+      return;
+    }
+    const cleaned = options.map((opt) => ({
+      ...opt,
+      label: opt.label.trim() || 'Şık',
+      ...(opt.shortName?.trim() ? { shortName: opt.shortName.trim() } : { shortName: undefined }),
+      ...(opt.logoUrl?.trim() ? { logoUrl: opt.logoUrl.trim() } : { logoUrl: undefined }),
+    }));
+    const totalVotes = cleaned.reduce((sum, opt) => sum + opt.votes, 0);
+    const maxVotes = cleaned.reduce((max, opt) => Math.max(max, opt.votes), 0);
+    const approvalRate = totalVotes > 0 ? Math.round((maxVotes / totalVotes) * 100) : 0;
+
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await onSave({
+        ...proposal,
+        pollOptions: cleaned,
+        itemsCount: cleaned.length,
+        totalVotes,
+        approvalRate,
+      });
+      if (res.ok) {
+        setFeedback({ type: 'success', text: 'Anket şıkları kaydedildi.' });
+      } else {
+        setFeedback({ type: 'error', text: res.error || 'Şıklar kaydedilemedi.' });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+          Anket Şıkları ({options.length})
+        </span>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={handleSaveAll}
+          className="memleket-btn-decision px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{saving ? 'Kaydediliyor…' : 'Şıkları Kaydet'}</span>
+        </button>
+      </div>
+
+      {feedback && (
+        <div
+          className={`p-2.5 rounded-lg text-xs border ${
+            feedback.type === 'success'
+              ? 'bg-[var(--color-accent-secondary)] text-[var(--color-accent-secondary-text)] border-[var(--color-accent-secondary-border)]'
+              : 'bg-[var(--color-vote-reject)]/10 text-[var(--color-vote-reject-text)] border-[var(--color-vote-reject)]/25'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Quick Add New Option */}
+      <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-2.5">
+        <div className="text-[11px] font-bold text-[var(--color-text-secondary)]">
+          Yeni Şık / Seçenek Ekle
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <input
+            type="text"
+            value={newLabel}
+            onChange={(e) => setNewLabel(e.target.value)}
+            placeholder="Şık adı (ör. Yeni Parti veya Seçenek)"
+            className="sm:col-span-5 h-9 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)]"
+          />
+          <input
+            type="text"
+            value={newShortName}
+            onChange={(e) => setNewShortName(e.target.value)}
+            placeholder="Kısa ad (opsiyonel)"
+            className="sm:col-span-2 h-9 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)]"
+          />
+          <input
+            type="url"
+            value={newLogoUrl}
+            onChange={(e) => setNewLogoUrl(e.target.value)}
+            placeholder="Logo URL (opsiyonel)"
+            className="sm:col-span-3 h-9 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)]"
+          />
+          <div className="sm:col-span-2 flex items-center gap-1.5">
+            <input
+              type="color"
+              value={newColor}
+              onChange={(e) => setNewColor(e.target.value)}
+              aria-label="Şık rengi"
+              className="w-9 h-9 rounded-lg border border-[var(--color-border)] bg-transparent cursor-pointer shrink-0"
+            />
+            <button
+              type="button"
+              onClick={handleAddOption}
+              className="memleket-btn-institutional flex-1 h-9 px-2.5 text-xs inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Ekle</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Search inside options when poll has many options */}
+      {options.length > 8 && (
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`${options.length} şık içinde ara…`}
+            className="w-full h-9 pl-9 pr-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs text-[var(--color-text-primary)]"
+          />
+        </div>
+      )}
+
+      {/* Options List */}
+      <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-1">
+        {filteredOptions.map((opt) => (
+          <div
+            key={opt.id}
+            className="px-2.5 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] flex flex-wrap sm:flex-nowrap items-center gap-2"
+          >
+            <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+              <PartyLogo
+                logoId={opt.logoId}
+                logoUrl={opt.logoUrl}
+                shortName={opt.shortName}
+                label={opt.label}
+                color={opt.color || '#166B45'}
+                size={30}
+              />
+              <input
+                type="text"
+                value={opt.label}
+                onChange={(e) => handleUpdateOption(opt.id, { label: e.target.value })}
+                aria-label="Şık adı"
+                className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs font-semibold text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)]"
+              />
+              <input
+                type="text"
+                value={opt.shortName || ''}
+                onChange={(e) => handleUpdateOption(opt.id, { shortName: e.target.value })}
+                placeholder="Kısa"
+                aria-label="Kısa ad"
+                className="w-[74px] shrink-0 h-8 px-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[11px] text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)]"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 w-full sm:w-auto justify-end shrink-0">
+              <input
+                type="url"
+                value={opt.logoUrl || ''}
+                onChange={(e) => handleUpdateOption(opt.id, { logoUrl: e.target.value })}
+                placeholder="Logo URL"
+                aria-label="Logo URL"
+                className="flex-1 sm:flex-initial sm:w-32 h-8 px-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[11px] text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)]"
+              />
+              <input
+                type="color"
+                value={opt.color || '#166B45'}
+                onChange={(e) => handleUpdateOption(opt.id, { color: e.target.value })}
+                aria-label={`${opt.label} rengi`}
+                className="w-8 h-8 rounded-md border border-[var(--color-border)] bg-transparent cursor-pointer shrink-0"
+              />
+              <span className="text-[11px] font-mono text-[var(--color-text-muted)] w-10 text-right tabular-nums shrink-0">
+                {opt.votes} oy
+              </span>
+              <button
+                type="button"
+                onClick={() => handleMoveOption(opt.id, -1)}
+                title="Yukarı taşı"
+                className="p-1.5 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer shrink-0"
+              >
+                <ArrowUp className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleMoveOption(opt.id, 1)}
+                title="Aşağı taşı"
+                className="p-1.5 rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer shrink-0"
+              >
+                <ArrowDown className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRemoveOption(opt.id)}
+                title="Şıkkı sil"
+                className="p-1.5 rounded-md border border-[var(--color-border)] text-[var(--color-vote-reject-text)] hover:bg-[var(--color-vote-reject)]/10 cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+

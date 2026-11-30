@@ -477,12 +477,12 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenCreateProposal}
-              aria-label="Yeni Öneri Başlat"
-              title="Yeni Öneri Başlat"
+              aria-label="Yeni Öneri veya Anket Başlat"
+              title="Yeni Öneri veya Anket Başlat"
               className="memleket-btn-primary ml-1 h-9 px-3.5 text-[13.5px] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>Yeni Öneri</span>
+              <span>Yeni Ekle</span>
             </button>
 
             {/* Far-Right Prominent Green Profile Icon & Desktop Popover Card */}
@@ -548,26 +548,24 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label="demokratiktoplum ana sayfa"
             className="absolute left-1/2 -translate-x-1/2 -top-[26px] z-20 w-14 h-14 rounded-full flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
             style={{
-              backgroundColor: '#141614',
+              backgroundColor: '#111312',
               color: '#FFFFFF',
-              border: isDark ? '1.5px solid var(--color-border-strong)' : 'none',
-              boxShadow: isDark
-                ? '0 8px 22px -4px rgba(0, 0, 0, 0.72)'
-                : '0 8px 20px -4px rgba(20, 22, 20, 0.42)',
+              border: '1.5px solid #3C423F',
+              boxShadow: '0 8px 22px -4px rgba(0, 0, 0, 0.55)',
             }}
           >
             <BrandMark
               size={25}
               simplified={true}
-              finialColor="var(--color-accent-secondary-solid)"
+              finialColor="#5CC08D"
             />
           </button>
 
-          {/* 3-Piece Seamless Notched Bar Background (zero SVG distortion at any mobile width) */}
+          {/* 3-Piece Seamless Notched Bar Background (Füme / Smoked Charcoal, zero SVG distortion) */}
           <div className="relative h-[64px] flex items-stretch">
             <div
-              className="flex-1 border-t border-[var(--color-border)]"
-              style={{ backgroundColor: 'var(--color-surface)' }}
+              className="flex-1 border-t"
+              style={{ backgroundColor: '#2A2E2C', borderColor: '#3C423F' }}
             />
             <svg
               width="116"
@@ -579,17 +577,17 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <path
                 d="M 0,0.5 L 10,0.5 C 19,0.5 22.5,3.5 26,13.5 A 34 34 0 0 0 90 13.5 C 93.5,3.5 97,0.5 106,0.5 L 116,0.5 L 116,64 L 0,64 Z"
-                style={{ fill: 'var(--color-surface)' }}
+                fill="#2A2E2C"
               />
               <path
                 d="M 0,0.5 L 10,0.5 C 19,0.5 22.5,3.5 26,13.5 A 34 34 0 0 0 90 13.5 C 93.5,3.5 97,0.5 106,0.5 L 116,0.5"
-                style={{ stroke: 'var(--color-border)' }}
+                stroke="#3C423F"
                 strokeWidth="1"
               />
             </svg>
             <div
-              className="flex-1 border-t border-[var(--color-border)]"
-              style={{ backgroundColor: 'var(--color-surface)' }}
+              className="flex-1 border-t"
+              style={{ backgroundColor: '#2A2E2C', borderColor: '#3C423F' }}
             />
 
             {/* Foreground Interactive 5-Slot Grid */}
@@ -599,37 +597,35 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={handleGoHomeAndScroll}
                 className={`flex flex-col items-center justify-center gap-0.5 h-full rounded-xl transition-colors cursor-pointer ${
-                  !isAdminView && !isProfileOpen
-                    ? 'text-[var(--color-accent-secondary-text)]'
-                    : 'text-[var(--color-text-muted)]'
+                  !isAdminView && !isProfileOpen ? 'text-white' : 'text-white/80'
                 }`}
                 aria-label="Klasörler"
               >
                 <FolderOpen
                   className={`w-[21px] h-[21px] ${
                     !isAdminView && !isDetailView && !isProfileOpen
-                      ? 'stroke-[2.3]'
-                      : 'stroke-[1.9]'
+                      ? 'stroke-[2.3] text-[#6FD9A4]'
+                      : 'stroke-[1.9] text-white'
                   }`}
                 />
-                <span className="text-[10px] font-semibold tracking-tight leading-none">
+                <span className="text-[10px] font-semibold tracking-tight leading-none text-white">
                   Klasörler
                 </span>
               </button>
 
-              {/* Slot 2: Yeni Öneri */}
+              {/* Slot 2: Yeni Ekle */}
               <button
                 type="button"
                 onClick={() => {
                   setIsProfileOpen(false);
                   onOpenCreateProposal();
                 }}
-                className="flex flex-col items-center justify-center gap-0.5 h-full rounded-xl text-[var(--color-text-secondary)] active:scale-95 transition-transform cursor-pointer"
-                aria-label="Yeni Öneri"
+                className="flex flex-col items-center justify-center gap-0.5 h-full rounded-xl text-white/90 hover:text-white active:scale-95 transition-transform cursor-pointer"
+                aria-label="Yeni Öneri veya Anket Ekle"
               >
                 <Plus className="w-[21px] h-[21px] stroke-[2.2]" />
-                <span className="text-[10px] font-semibold tracking-tight leading-none whitespace-nowrap">
-                  Yeni Öneri
+                <span className="text-[10px] font-semibold tracking-tight leading-none whitespace-nowrap text-white">
+                  Yeni Ekle
                 </span>
               </button>
 
@@ -640,7 +636,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onToggleTheme}
-                className="flex flex-col items-center justify-center gap-0.5 h-full rounded-xl text-[var(--color-text-secondary)] active:scale-95 transition-transform cursor-pointer"
+                className="flex flex-col items-center justify-center gap-0.5 h-full rounded-xl text-white/90 hover:text-white active:scale-95 transition-transform cursor-pointer"
                 aria-label={isDark ? 'Açık temaya geç' : 'Koyu temaya geç'}
               >
                 {isDark ? (
@@ -648,7 +644,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ) : (
                   <Moon className="w-[21px] h-[21px] stroke-[2]" />
                 )}
-                <span className="text-[10px] font-semibold tracking-tight leading-none">
+                <span className="text-[10px] font-semibold tracking-tight leading-none text-white">
                   {isDark ? 'Açık' : 'Koyu'}
                 </span>
               </button>
@@ -665,7 +661,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <span
                   className="relative w-7 h-7 rounded-full flex items-center justify-center shadow-xs"
                   style={{
-                    backgroundColor: 'var(--color-accent-secondary-solid)',
+                    backgroundColor: '#166B45',
                     color: '#FFFFFF',
                   }}
                 >
@@ -677,10 +673,10 @@ export const Header: React.FC<HeaderProps> = ({
                     <User className="w-3.5 h-3.5 text-white stroke-[2.3]" />
                   )}
                   <span
-                    className="absolute -bottom-1 -right-1.5 min-w-[15px] h-[15px] px-0.5 rounded-full text-[8.5px] font-extrabold flex items-center justify-center border border-[var(--color-surface)] tabular-nums"
+                    className="absolute -bottom-1 -right-1.5 min-w-[15px] h-[15px] px-0.5 rounded-full text-[8.5px] font-extrabold flex items-center justify-center border border-[#2A2E2C] tabular-nums"
                     style={{
-                      backgroundColor: isDark ? '#F5F6F3' : '#121614',
-                      color: isDark ? '#121614' : '#FFFFFF',
+                      backgroundColor: '#111312',
+                      color: '#FFFFFF',
                     }}
                   >
                     S{citizen.tier}
@@ -688,9 +684,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
                 <span
                   className={`text-[10px] font-semibold tracking-tight leading-none ${
-                    isProfileOpen || isAdminView
-                      ? 'text-[var(--color-accent-secondary-text)]'
-                      : 'text-[var(--color-text-secondary)]'
+                    isProfileOpen || isAdminView ? 'text-[#6FD9A4]' : 'text-white'
                   }`}
                 >
                   Profil
@@ -702,7 +696,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Seamless Safe-Area Bottom Fill for iPhone Home Indicator */}
           <div
             style={{
-              backgroundColor: 'var(--color-surface)',
+              backgroundColor: '#2A2E2C',
               height: 'env(safe-area-inset-bottom, 0px)',
             }}
           />

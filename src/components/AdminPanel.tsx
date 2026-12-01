@@ -1355,8 +1355,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         }`}
                       >
                         <div className="p-3.5 flex flex-col gap-3">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex flex-col gap-3">
+                            <div className="flex items-start gap-3 min-w-0">
                               {isPoll ? (
                                 <div
                                   className="w-11 h-11 rounded-xl border flex items-center justify-center shrink-0"
@@ -1371,7 +1371,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               ) : (
                                 <FolderIcon itemsCount={folderItems.length || p.itemsCount} />
                               )}
-                              <div className="min-w-0 space-y-0.5">
+                              <div className="min-w-0 flex-1 space-y-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span
                                     className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider"
@@ -1433,7 +1433,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[var(--color-border)]/60">
                               {p.status === 'approved' && (
                                 <button
                                   type="button"
@@ -1551,7 +1551,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   onSelectProposal(p.id);
                                 }}
                                 title={isPoll ? 'Anketi canlı önizle' : 'Öneriyi canlı önizle'}
-                                className="p-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                                className="ml-auto p-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                               >
                                 <ExternalLink className="w-3.5 h-3.5" />
                               </button>

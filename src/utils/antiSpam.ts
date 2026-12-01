@@ -245,3 +245,40 @@ export function getDailyQuotaUsage(actorKey: string): {
     proposalsCreated: ledger.proposalsCreated,
   };
 }
+
+const COMMENT_EDIT_STORAGE_PREFIX = 'dt_comment_edits_';
+
+export function getCommentEditCountToday(commentId: string, lastEditedDate?: string): number {
+  const today = getTodayDateKey();
+  let storedCount = 0;
+  try {
+    const raw = localStorage.getItem(`${COMMENT_EDIT_STORAGE_PREFIX}${commentId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { date?: string; count?: number };
+      if (parsed.date === today && typeof parsed.count === 'number') {
+        storedCount = parsed.count;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (lastEditedDate === today && storedCount < 1) {
+    return 1;
+  }
+  return storedCount;
+}
+
+export function recordCommentEditToday(commentId: string): number {
+  const today = getTodayDateKey();
+  const nextCount = getCommentEditCountToday(commentId) + 1;
+  try {
+    localStorage.setItem(
+      `${COMMENT_EDIT_STORAGE_PREFIX}${commentId}`,
+      JSON.stringify({ date: today, count: nextCount })
+    );
+  } catch {
+    // ignore storage errors
+  }
+  return nextCount;
+}
+

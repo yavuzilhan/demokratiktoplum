@@ -12,6 +12,7 @@ interface VoteTrustChartProps {
   activeFilter: VoteTrustFilter;
   onChangeFilter: (filter: VoteTrustFilter) => void;
   userVoteTier?: VerificationTier;
+  tier2MaxAccountsPerDevice?: number;
 }
 
 const FILTER_OPTIONS: { id: VoteTrustFilter; label: string }[] = [
@@ -21,25 +22,31 @@ const FILTER_OPTIONS: { id: VoteTrustFilter; label: string }[] = [
   { id: 'tier4only', label: 'Yalnızca S4' },
 ];
 
-const TIER_ROWS: {
-  key: keyof TierVoteBreakdown;
-  tier: VerificationTier;
-  label: string;
-  sublabel: string;
-  opacity: number;
-}[] = [
-  { key: 'tier1', tier: 1, label: 'Seviye 1', sublabel: 'Misafir (IP+MAC tekil)', opacity: 0.35 },
-  { key: 'tier2', tier: 2, label: 'Seviye 2', sublabel: 'E-posta (IP+MAC max 3)', opacity: 0.58 },
-  { key: 'tier3', tier: 3, label: 'Seviye 3', sublabel: 'E-posta + Telefon', opacity: 0.8 },
-  { key: 'tier4', tier: 4, label: 'Seviye 4', sublabel: 'E-posta + Tel + TCKN', opacity: 1 },
-];
-
 export const VoteTrustChart: React.FC<VoteTrustChartProps> = ({
   votesByTier,
   activeFilter,
   onChangeFilter,
   userVoteTier,
+  tier2MaxAccountsPerDevice = 3,
 }) => {
+  const tierRows: {
+    key: keyof TierVoteBreakdown;
+    tier: VerificationTier;
+    label: string;
+    sublabel: string;
+    opacity: number;
+  }[] = [
+    { key: 'tier1', tier: 1, label: 'Seviye 1', sublabel: 'Misafir (IP+MAC tekil)', opacity: 0.35 },
+    {
+      key: 'tier2',
+      tier: 2,
+      label: 'Seviye 2',
+      sublabel: `E-posta (IP+MAC max ${tier2MaxAccountsPerDevice})`,
+      opacity: 0.58,
+    },
+    { key: 'tier3', tier: 3, label: 'Seviye 3', sublabel: 'E-posta + Telefon', opacity: 0.8 },
+    { key: 'tier4', tier: 4, label: 'Seviye 4', sublabel: 'E-posta + Tel + TCKN', opacity: 1 },
+  ];
   // Default collapsed on narrow mobile screens for clean visual focus; toggleable everywhere
   const [isDetailsOpen, setIsDetailsOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false
@@ -184,7 +191,7 @@ export const VoteTrustChart: React.FC<VoteTrustChartProps> = ({
 
             {/* 4-Tier Composition Bar */}
             <div className="w-full h-2 rounded-full overflow-hidden flex gap-[2px] bg-[var(--color-border)]/40">
-              {TIER_ROWS.map((row) => {
+              {tierRows.map((row) => {
                 const rowTotal = getTierTotal(votesByTier[row.key]);
                 const share = trust.totalVotes > 0 ? (rowTotal / trust.totalVotes) * 100 : 0;
                 const isIncluded =
@@ -213,7 +220,7 @@ export const VoteTrustChart: React.FC<VoteTrustChartProps> = ({
 
             {/* Per-Tier Breakdown Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {TIER_ROWS.map((row) => {
+              {tierRows.map((row) => {
                 const counts = votesByTier[row.key];
                 const rowTotal = getTierTotal(counts);
                 const sharePct =

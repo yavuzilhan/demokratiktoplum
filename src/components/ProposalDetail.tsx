@@ -31,6 +31,7 @@ import {
   ItemSortOption,
   VoteTrustFilter,
   VoteRecord,
+  VerificationTier,
 } from '../types';
 import { FolderIcon } from './FolderIcon';
 import { VoteTrustChart } from './VoteTrustChart';
@@ -39,7 +40,7 @@ import {
   sumVotesByFilter,
   TIER_META,
 } from '../utils/tcknValidator';
-import { getTodayDateKey } from '../utils/antiSpam';
+import { getCommentEditCountToday, getTodayDateKey } from '../utils/antiSpam';
 
 interface ProposalDetailProps {
   proposal: Proposal;
@@ -65,7 +66,7 @@ interface ProposalDetailProps {
     honeypot?: string
   ) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onSupportAlternative: (commentId: string) => void;
-  onOpenVerification: () => void;
+  onOpenVerification: (targetStep?: VerificationTier) => void;
   onOpenAddItem: (proposalId: string) => void;
 }
 
@@ -285,10 +286,13 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
     }
   };
 
+  const maxCommentEditsPerDay = Math.max(1, appSettings.maxCommentEditsPerDay || 1);
+
   const openOwnCommentEditor = (comment: ItemComment) => {
-    if (!isAdmin && comment.lastEditedDate === todayKey) {
+    const usedEditsToday = getCommentEditCountToday(comment.id, comment.lastEditedDate);
+    if (!isAdmin && usedEditsToday >= maxCommentEditsPerDay) {
       setSubmissionNotice(
-        'Bu katkınızı bugün zaten 1 kez düzenlediniz. Günlük düzenleme hakkınız yarın yenilenecektir.'
+        `Bu katkınızı bugün zaten ${maxCommentEditsPerDay} kez düzenlediniz. Günlük düzenleme hakkınız yarın yenilenecektir.`
       );
       setTimeout(() => setSubmissionNotice(null), 5000);
       return;
@@ -316,7 +320,8 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
       if (res.ok) {
         setEditingOwnCommentId(null);
         setSubmissionNotice(
-          res.message || 'Katkınız güncellendi (günlük 1 düzenleme hakkınız kullanıldı).'
+          res.message ||
+            `Katkınız güncellendi (günlük düzenleme limiti: ${maxCommentEditsPerDay}).`
         );
         setTimeout(() => setSubmissionNotice(null), 5500);
       } else {
@@ -333,11 +338,11 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
     if (!activeItem || !commentText.trim()) return;
 
     if (commentType === 'comment' && !canComment) {
-      onOpenVerification();
+      onOpenVerification(appSettings.minTierToComment);
       return;
     }
     if (commentType === 'alternative' && !canWriteAlternative) {
-      onOpenVerification();
+      onOpenVerification(appSettings.minTierToPropose);
       return;
     }
     if (commentType === 'alternative' && !alternativeDraft.trim()) return;
@@ -406,7 +411,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
           type="button"
           onClick={() => {
             if (!isAdmin && citizen.tier < appSettings.minTierToPropose) {
-              onOpenVerification();
+              onOpenVerification(appSettings.minTierToPropose);
             } else {
               onOpenAddItem(proposal.id);
             }
@@ -923,7 +928,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={onOpenVerification}
+                      onClick={() => onOpenVerification()}
                       className="font-bold inline-flex items-center gap-1 underline underline-offset-2 cursor-pointer shrink-0"
                     >
                       <span>Seviyeyi Yükselt</span>
@@ -938,6 +943,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                   activeFilter={trustFilter}
                   onChangeFilter={setTrustFilter}
                   userVoteTier={activeVoteRecord?.tier}
+                  tier2MaxAccountsPerDevice={appSettings.tier2MaxAccountsPerDevice}
                 />
               </div>
             </div>
@@ -1010,7 +1016,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                               : 'text-[var(--color-text-muted)]'
                           }`}
                         >
-                          Görüş / Fikir (S{appSettings.minTierToComment}+)
+                          Görüş / Fikir (S{appSettings.minTierToComment}{appSettings.minTierToComment < 4 ? '+' : ''})
                         </button>
                         <button
                           type="button"
@@ -1024,13 +1030,13 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                               : 'text-[var(--color-text-muted)]'
                           }`}
                         >
-                          Alternatif (S{appSettings.minTierToPropose})
+                          Alternatif (S{appSettings.minTierToPropose}{appSettings.minTierToPropose < 4 ? '+' : ''})
                         </button>
                       </div>
                       <span className="text-[11px] text-[var(--color-text-muted)]">
                         {isAdmin
                           ? 'Yönetici yetkisi aktif · Günlük limit ve spam kısıtlarından muafsınız'
-                          : 'Madde başına maks. 1 görüş + 1 alternatif · Günde 1 düzenleme'}
+                          : `Madde başına maks. 1 görüş + 1 alternatif · Günde ${maxCommentEditsPerDay} düzenleme`}
                       </span>
                     </div>
 
@@ -1041,15 +1047,15 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                           <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[var(--color-accent-solid)]" />
                           <span>
                             Görüş ve yorum yazabilmek için en az{' '}
-                            <strong>Seviye {appSettings.minTierToComment}</strong> doğrulaması gereklidir.
+                            <strong>{TIER_META[appSettings.minTierToComment].shortLabel}</strong> doğrulaması gereklidir.
                           </span>
                         </div>
                         <button
                           type="button"
-                          onClick={onOpenVerification}
+                          onClick={() => onOpenVerification(appSettings.minTierToComment)}
                           className="memleket-btn-decision px-3.5 py-2 text-xs shrink-0 cursor-pointer"
                         >
-                          Doğrulamayı Yükselt
+                          Seviye {appSettings.minTierToComment} Doğrulaması Yap
                         </button>
                       </div>
                     ) : commentType === 'alternative' && !canWriteAlternative ? (
@@ -1064,7 +1070,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={onOpenVerification}
+                          onClick={() => onOpenVerification(appSettings.minTierToPropose)}
                           className="memleket-btn-decision px-3.5 py-2 text-xs shrink-0 cursor-pointer"
                         >
                           Seviye {appSettings.minTierToPropose} Doğrulaması Yap
@@ -1077,7 +1083,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                             Bu maddeye zaten bir görüş yazdınız (1/1)
                           </div>
                           <p>
-                            Spam koruması kapsamında her maddeye en fazla 1 görüş eklenebilir. Mevcut görüşünüzü günde 1 kez düzenleyebilirsiniz.
+                            Spam koruması kapsamında her maddeye en fazla 1 görüş eklenebilir. Mevcut görüşünüzü günde {maxCommentEditsPerDay} kez düzenleyebilirsiniz.
                           </p>
                         </div>
                         <button
@@ -1096,7 +1102,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                             Bu maddeye zaten bir alternatif taslak sundunuz (1/1)
                           </div>
                           <p>
-                            Spam koruması kapsamında her maddeye en fazla 1 alternatif taslak eklenebilir. Mevcut taslağınızı günde 1 kez düzenleyebilirsiniz.
+                            Spam koruması kapsamında her maddeye en fazla 1 alternatif taslak eklenebilir. Mevcut taslağınızı günde {maxCommentEditsPerDay} kez düzenleyebilirsiniz.
                           </p>
                         </div>
                         <button
@@ -1150,7 +1156,9 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                             placeholder={
                               commentType === 'alternative'
                                 ? 'Bu maddede neden değişiklik önerdiğinizi kısaca açıklayın (en az 12 karakter)…'
-                                : 'Madde hakkındaki değerlendirmenizi paylaşın (en az 12 karakter, harici link yasaktır)…'
+                                : appSettings.blockUrlsInComments
+                                ? 'Madde hakkındaki değerlendirmenizi paylaşın (en az 12 karakter, harici link yasaktır)…'
+                                : 'Madde hakkındaki değerlendirmenizi paylaşın (en az 12 karakter)…'
                             }
                             className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm text-[var(--color-text-primary)] focus:outline-none focus:border-[var(--color-accent-secondary-solid)]"
                             required
@@ -1214,7 +1222,11 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                       const authorTier = comment.authorTier || (isAlt ? 4 : 3);
                       const isMine = isAdmin || isCommentOwnedByMe(comment);
                       const isEditingMe = editingOwnCommentId === comment.id;
-                      const editedToday = !isAdmin && comment.lastEditedDate === todayKey;
+                      const usedEditsToday = getCommentEditCountToday(
+                        comment.id,
+                        comment.lastEditedDate
+                      );
+                      const editedToday = !isAdmin && usedEditsToday >= maxCommentEditsPerDay;
 
                       return (
                         <article
@@ -1284,8 +1296,8 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                                   }`}
                                   title={
                                     editedToday
-                                      ? 'Bugünkü düzenleme hakkınız (1/1) kullanıldı'
-                                      : 'Katkınızı günde 1 kez düzenleyebilirsiniz'
+                                      ? `Bugünkü düzenleme hakkınız (${maxCommentEditsPerDay}/${maxCommentEditsPerDay}) kullanıldı`
+                                      : `Katkınızı günde ${maxCommentEditsPerDay} kez düzenleyebilirsiniz`
                                   }
                                 >
                                   <Pencil className="w-3 h-3" />

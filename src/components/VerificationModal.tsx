@@ -24,7 +24,8 @@ import {
   reload,
 } from 'firebase/auth';
 import { auth, googleProvider, appleProvider } from '../firebase';
-import { CitizenProfile, VerificationTier } from '../types';
+import { AppSettings, CitizenProfile, VerificationTier } from '../types';
+import { DEFAULT_APP_SETTINGS } from '../data/defaultSettings';
 import {
   validateTCKN,
   hashTCKN,
@@ -33,6 +34,7 @@ import {
   maskPhoneNumber,
   SAMPLE_VALID_TCKNS,
   TIER_META,
+  getDynamicTierDetails,
 } from '../utils/tcknValidator';
 import {
   checkAndRegisterDeviceQuota,
@@ -46,6 +48,7 @@ interface VerificationModalProps {
   onClose: () => void;
   citizen: CitizenProfile;
   userVoteCount: number;
+  appSettings?: AppSettings;
   maxTier2PerDevice?: number;
   initialStep?: VerificationTier;
   initialAuthMode?: 'login' | 'register';
@@ -58,12 +61,21 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
   onClose,
   citizen,
   userVoteCount,
-  maxTier2PerDevice = 3,
+  appSettings = DEFAULT_APP_SETTINGS,
+  maxTier2PerDevice,
   initialStep,
   initialAuthMode,
   onSaveProfile,
   onSignOut,
 }) => {
+  const effectiveTier2Max = Math.max(
+    1,
+    appSettings.tier2MaxAccountsPerDevice || maxTier2PerDevice || 3
+  );
+  const tier1Details = getDynamicTierDetails(1, appSettings);
+  const tier2Details = getDynamicTierDetails(2, appSettings);
+  const tier3Details = getDynamicTierDetails(3, appSettings);
+  const tier4Details = getDynamicTierDetails(4, appSettings);
   const [activeStep, setActiveStep] = useState<VerificationTier>(initialStep ?? citizen.tier);
 
   // Step 2: Email Auth state (defaults to 'login' so user explicitly selects 'Yeni Üyelik' if needed)
@@ -205,7 +217,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
       citizen.deviceFingerprint,
       2,
       uid,
-      maxTier2PerDevice
+      effectiveTier2Max
     );
     if (!quota.allowed) {
       setError(quota.message);
@@ -256,13 +268,13 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
     onSaveProfile(
       updated,
       emailVerified
-        ? 'Seviye 2 (E-posta Doğrulaması) tamamlandı.'
+        ? tier2Details.upgradeNote
         : 'Hesap oluşturuldu. E-posta doğrulama bağlantısı gönderildi.'
     );
 
     if (emailVerified) {
       setInfoMsg(
-        `E-posta doğrulaması tamamlandı (${quota.usedCount}/3 cihaz kotası). Dilerseniz Seviye 3 Telefon doğrulamasına geçebilirsiniz.`
+        `${tier2Details.upgradeNote} (${quota.usedCount}/${effectiveTier2Max} cihaz kotası). Dilerseniz Seviye 3 Telefon doğrulamasına geçebilirsiniz.`
       );
       setActiveStep(3);
     } else {
@@ -453,15 +465,10 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
         isVerified: nextTier === 4,
       };
       await syncUserProfileToFirestore(updated);
-      onSaveProfile(
-        updated,
-        'Seviye 3 (Telefon + E-posta) tamamlandı. IP+MAC paylaşım limiti kaldırıldı ve yorum yetkisi açıldı.'
-      );
+      onSaveProfile(updated, tier3Details.upgradeNote);
       setOtpSent(false);
       setOtpInput('');
-      setInfoMsg(
-        'Telefon doğrulaması tamamlandı! Artık aynı IP/cihazdan çoklu üye katılımı serbest ve görüş/yorum yazabilirsiniz.'
-      );
+      setInfoMsg(tier3Details.upgradeNote);
       setActiveStep(4);
     } finally {
       setLoading(false);
@@ -521,10 +528,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
       };
 
       await syncUserProfileToFirestore(updated);
-      onSaveProfile(
-        updated,
-        'Seviye 4 (T.C. Kimlik SHA-256) doğrulaması tamamlandı. Tüm yetkiler açıldı.'
-      );
+      onSaveProfile(updated, tier4Details.upgradeNote);
       setInfoMsg(
         `Doğrulama tamamlandı! Ham T.C. Kimlik Numaranız bellekten silindi; yalnızca geri döndürülemez SHA-256 özeti (${preview}) kaydedildi.`
       );
@@ -828,36 +832,64 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--color-border)] text-[var(--color-text-secondary)]">
-                          <tr>
-                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
-                              S1
-                            </td>
-                            <td className="px-2.5 sm:px-3 py-2">Tekil (max 1)</td>
-                            <td className="px-2.5 sm:px-3 py-2">Oy verme (S1 sınıfı)</td>
-                          </tr>
-                          <tr>
-                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
-                              S2
-                            </td>
-                            <td className="px-2.5 sm:px-3 py-2">En fazla {maxTier2PerDevice} üye</td>
-                            <td className="px-2.5 sm:px-3 py-2">Oy (S2) + Öneri &amp; Anket Ekleme</td>
-                          </tr>
-                          <tr>
-                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
-                              S3
-                            </td>
-                            <td className="px-2.5 sm:px-3 py-2">Paylaşım limiti kalkar</td>
-                            <td className="px-2.5 sm:px-3 py-2">Oy (S3) + Görüş/Yorum</td>
-                          </tr>
-                          <tr>
-                            <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
-                              S4
-                            </td>
-                            <td className="px-2.5 sm:px-3 py-2">Tekil SHA-256 kilidi</td>
-                            <td className="px-2.5 sm:px-3 py-2">En yüksek güven (S4) + Tam yetki</td>
-                          </tr>
+                          {[tier1Details, tier2Details, tier3Details, tier4Details].map((row) => (
+                            <tr key={row.tier}>
+                              <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
+                                S{row.tier}
+                              </td>
+                              <td className="px-2.5 sm:px-3 py-2">{row.ipRuleShort}</td>
+                              <td className="px-2.5 sm:px-3 py-2">{row.tablePermission}</td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
+                    </div>
+
+                    {/* Aktif Katılım ve Anti-Spam Kuralları (Yönetim Ayarlarından Dinamik) */}
+                    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 space-y-2">
+                      <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
+                        Aktif Katılım ve Anti-Spam Limitleri
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[var(--color-text-secondary)]">
+                        <div className="p-2 rounded-lg bg-[var(--color-surface-subtle)]/70">
+                          <span className="text-[var(--color-text-muted)] block text-[10.5px]">
+                            Oy Değiştirme Limiti
+                          </span>
+                          <strong className="text-[var(--color-text-primary)]">
+                            Günde {appSettings.maxVoteChangesPerDay} kez
+                          </strong>{' '}
+                          (madde / anket başına)
+                        </div>
+                        <div className="p-2 rounded-lg bg-[var(--color-surface-subtle)]/70">
+                          <span className="text-[var(--color-text-muted)] block text-[10.5px]">
+                            Görüş &amp; Düzenleme (S{appSettings.minTierToComment}+)
+                          </span>
+                          <strong className="text-[var(--color-text-primary)]">
+                            Günde {appSettings.maxDailyCommentsPerUser} katkı
+                          </strong>{' '}
+                          · {appSettings.maxCommentEditsPerDay} düzenleme
+                        </div>
+                        <div className="p-2 rounded-lg bg-[var(--color-surface-subtle)]/70">
+                          <span className="text-[var(--color-text-muted)] block text-[10.5px]">
+                            Yeni Öneri / Anket (S{appSettings.minTierToPropose}+)
+                          </span>
+                          <strong className="text-[var(--color-text-primary)]">
+                            Günde {appSettings.maxDailyProposalsPerUser} kayıt
+                          </strong>{' '}
+                          · {appSettings.requireAdminModeration ? 'Yönetici onaylı' : 'Düzenlemeler anında'}
+                        </div>
+                        <div className="p-2 rounded-lg bg-[var(--color-surface-subtle)]/70">
+                          <span className="text-[var(--color-text-muted)] block text-[10.5px]">
+                            Anti-Spam Koruması
+                          </span>
+                          <strong className="text-[var(--color-text-primary)]">
+                            {appSettings.actionCooldownSeconds > 0
+                              ? `${appSettings.actionCooldownSeconds} sn bekleme`
+                              : 'Bekleme süresi yok'}
+                          </strong>{' '}
+                          · {appSettings.blockUrlsInComments ? 'Harici URL engelli' : 'URL serbest'}
+                        </div>
+                      </div>
                     </div>
 
                     {userVoteCount > 0 && citizen.tier < 4 && (
@@ -1129,15 +1161,15 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                       </div>
                       <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
                         Aynı IP ve cihaz parmak izi üzerinden en fazla{' '}
-                        <strong>{maxTier2PerDevice}</strong> e-posta doğrulamalı hesap açılabilir.
+                        <strong>{effectiveTier2Max}</strong> e-posta doğrulamalı hesap açılabilir.
                       </p>
                     </div>
                     <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
                       <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
-                        Açılan Yetkiler
+                        {tier2Details.stepCapabilitiesTitle}
                       </div>
                       <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
-                        Oylarınız Seviye 2 güven sınıfına yükselir; yönetici onaylı yeni öneri, anket ve alternatif taslak ekleyebilirsiniz.
+                        {tier2Details.stepCapabilitiesText}
                       </p>
                     </div>
                   </div>
@@ -1293,10 +1325,10 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                     </div>
                     <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
                       <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
-                        Görüş &amp; Yorum Yetkisi
+                        {tier3Details.stepCapabilitiesTitle}
                       </div>
                       <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
-                        Maddelere görüş yazma yetkisi açılır; telefon numaranız yalnızca maskelenmiş biçimde saklanır.
+                        {tier3Details.stepCapabilitiesText}
                       </p>
                     </div>
                   </div>
@@ -1450,10 +1482,10 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] space-y-1">
                         <div className="text-[11px] font-semibold text-[var(--color-text-primary)]">
-                          Açılan Seviye 4 Yetkileri
+                          {tier4Details.stepCapabilitiesTitle}
                         </div>
                         <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
-                          Oylarınız en yüksek güven düzeyi olan Seviye 4 sınıfında sayılır ve tekil kimlik rozeti kazanırsınız.
+                          {tier4Details.stepCapabilitiesText}
                         </p>
                       </div>
 

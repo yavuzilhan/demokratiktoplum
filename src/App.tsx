@@ -58,7 +58,9 @@ import {
 } from './utils/tcknValidator';
 import {
   checkActionRateLimit,
+  getCommentEditCountToday,
   getTodayDateKey,
+  recordCommentEditToday,
   recordDailyAction,
   validateContentAntiSpam,
 } from './utils/antiSpam';
@@ -1147,7 +1149,21 @@ export default function App() {
     const isAdmin = citizen.isAdmin === true;
 
     if (!isAdmin) {
+      // 0. Dinamik seviye yetkisi kontrolü (Yönetim kurallarından)
+      const requiredTier =
+        type === 'alternative' ? appSettings.minTierToPropose : appSettings.minTierToComment;
+      if (citizen.tier < requiredTier) {
+        const msg =
+          type === 'alternative'
+            ? `Alternatif taslak önerebilmek için en az Seviye ${requiredTier} doğrulaması gereklidir.`
+            : `Görüş ve yorum yazabilmek için en az Seviye ${requiredTier} doğrulaması gereklidir.`;
+        showToast(msg);
+        openVerificationModal({ step: requiredTier });
+        return { ok: false, error: msg };
+      }
+
       // 1. Aynı maddeye en fazla 1 görüş ve en fazla 1 alternatif kontrolü
+      const maxEditsPerDay = Math.max(1, appSettings.maxCommentEditsPerDay || 1);
       const duplicateExists = comments.some(
         (c) =>
           c.itemId === itemId &&
@@ -1158,8 +1174,8 @@ export default function App() {
       if (duplicateExists) {
         const msg =
           type === 'alternative'
-            ? 'Bu maddeye zaten bir alternatif taslak sundunuz. Mevcut taslağınızı günde 1 kez düzenleyebilirsiniz.'
-            : 'Bu maddeye zaten bir görüş yazdınız. Mevcut görüşünüzü günde 1 kez düzenleyebilirsiniz.';
+            ? `Bu maddeye zaten bir alternatif taslak sundunuz. Mevcut taslağınızı günde ${maxEditsPerDay} kez düzenleyebilirsiniz.`
+            : `Bu maddeye zaten bir görüş yazdınız. Mevcut görüşünüzü günde ${maxEditsPerDay} kez düzenleyebilirsiniz.`;
         showToast(msg);
         return { ok: false, error: msg };
       }
@@ -1272,12 +1288,13 @@ export default function App() {
     }
 
     const todayKey = getTodayDateKey();
-    if (!isAdmin && existing.lastEditedDate === todayKey) {
-      const msg =
-        'Bu katkınızı bugün zaten 1 kez düzenlediniz. Spam koruması gereği yarın tekrar düzenleyebilirsiniz.';
+    const maxEditsPerDay = Math.max(1, appSettings.maxCommentEditsPerDay || 1);
+    const usedEditsToday = getCommentEditCountToday(commentId, existing.lastEditedDate);
+    if (!isAdmin && usedEditsToday >= maxEditsPerDay) {
+      const msg = `Bu katkınızı bugün zaten ${maxEditsPerDay} kez düzenlediniz. Spam koruması gereği yarın tekrar düzenleyebilirsiniz.`;
       addSecurityLog(
         'Günlük Düzenleme Limiti Uyarısı',
-        `${citizen.fullName} aynı gün içinde ikinci kez katkı düzenlemeyi denedi.`
+        `${citizen.fullName} günlük düzenleme limitini (${usedEditsToday}/${maxEditsPerDay}) aşmayı denedi.`
       );
       showToast(msg);
       return { ok: false, error: msg };
@@ -1342,6 +1359,10 @@ export default function App() {
     setItems(nextItems);
     saveItems(nextItems);
 
+    if (!isAdmin) {
+      recordCommentEditToday(commentId);
+    }
+
     const res = await syncCommentToFirestore(updatedComment);
     if (touchedItem && isAdmin) {
       void syncItemToFirestore(touchedItem);
@@ -1397,6 +1418,12 @@ export default function App() {
 
     const actorKey = effectiveUid || citizen.deviceFingerprint;
     if (!citizen.isAdmin) {
+      if (citizen.tier < appSettings.minTierToPropose) {
+        const msg = `Yeni öneri veya anket ekleyebilmek için en az Seviye ${appSettings.minTierToPropose} doğrulaması gereklidir.`;
+        showToast(msg);
+        openVerificationModal({ step: appSettings.minTierToPropose });
+        return { ok: false, error: msg };
+      }
       const rateCheck = checkActionRateLimit({
         actorKey,
         actionType: 'proposal',
@@ -1598,6 +1625,13 @@ export default function App() {
   }) => {
     const actorKey = citizen.uid || citizen.deviceFingerprint;
     if (!citizen.isAdmin) {
+      if (citizen.tier < appSettings.minTierToPropose) {
+        showToast(
+          `Yeni madde ekleyebilmek için en az Seviye ${appSettings.minTierToPropose} doğrulaması gereklidir.`
+        );
+        openVerificationModal({ step: appSettings.minTierToPropose });
+        return;
+      }
       const rateCheck = checkActionRateLimit({
         actorKey,
         actionType: 'proposal',
@@ -2842,7 +2876,9 @@ export default function App() {
               onAddComment={handleAddComment}
               onEditOwnComment={handleEditOwnComment}
               onSupportAlternative={handleSupportAlternative}
-              onOpenVerification={() => setIsVerificationOpen(true)}
+              onOpenVerification={(targetStep) =>
+                openVerificationModal(targetStep ? { step: targetStep } : undefined)
+              }
               onOpenAddItem={(propId) => {
                 setAddItemProposalId(propId);
                 setIsAddItemOpen(true);
@@ -3686,6 +3722,7 @@ export default function App() {
         }}
         citizen={citizen}
         userVoteCount={votes.length}
+        appSettings={appSettings}
         maxTier2PerDevice={appSettings.tier2MaxAccountsPerDevice}
         initialStep={verificationModalOptions.step}
         initialAuthMode={verificationModalOptions.authMode}

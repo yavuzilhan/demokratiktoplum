@@ -1104,8 +1104,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               }
                             >
                               {c.type === 'alternative'
-                                ? 'Alternatif Madde Taslağı (S4)'
-                                : 'Görüş / Yorum (S3+)'}
+                                ? `Alternatif Madde Taslağı (S${appSettings.minTierToPropose}${appSettings.minTierToPropose < 4 ? '+' : ''})`
+                                : `Görüş / Yorum (S${appSettings.minTierToComment}${appSettings.minTierToComment < 4 ? '+' : ''})`}
                             </span>
                             <span className="font-semibold text-[var(--color-text-primary)]">
                               {c.authorName}

@@ -7,7 +7,7 @@
  * özeti (hash) üretilir ve mükerrer doğrulama kontrolünde kullanılır.
  */
 
-import { TierVoteBreakdown, VerificationTier, VoteCounts, VoteTrustFilter } from '../types';
+import { AppSettings, TierVoteBreakdown, VerificationTier, VoteCounts, VoteTrustFilter } from '../types';
 
 export function validateTCKN(tckn: string): { isValid: boolean; message: string } {
   const clean = tckn.trim();
@@ -191,6 +191,161 @@ export const TIER_META: Record<VerificationTier, TierMeta> = {
 
 export function tierKey(tier: VerificationTier): keyof TierVoteBreakdown {
   return `tier${tier}` as keyof TierVoteBreakdown;
+}
+
+export interface DynamicTierDetails {
+  tier: VerificationTier;
+  ipRuleShort: string;
+  tablePermission: string;
+  stepCapabilitiesTitle: string;
+  stepCapabilitiesText: string;
+  upgradeNote: string;
+}
+
+/**
+ * Yönetici tarafından belirlenen AppSettings (Katılım ve Anti-Spam Kuralları)
+ * doğrultusunda her doğrulama kademesinin yetki ve açıklama metinlerini dinamik üretir.
+ */
+export function getDynamicTierDetails(
+  tier: VerificationTier,
+  settings: AppSettings
+): DynamicTierDetails {
+  const maxTier2 = Math.max(1, settings.tier2MaxAccountsPerDevice || 3);
+  const minComment = settings.minTierToComment || 3;
+  const minPropose = settings.minTierToPropose || 2;
+  const modPrefix = settings.requireAdminModeration ? 'yönetici onaylı ' : '';
+  const dailyVoteChanges = Math.max(1, settings.maxVoteChangesPerDay || 1);
+  const dailyComments = Math.max(1, settings.maxDailyCommentsPerUser || 5);
+  const dailyProposals = Math.max(1, settings.maxDailyProposalsPerUser || 2);
+  const dailyEdits = Math.max(1, settings.maxCommentEditsPerDay || 1);
+
+  if (tier === 1) {
+    return {
+      tier: 1,
+      ipRuleShort: 'Tekil (max 1)',
+      tablePermission: 'Oy verme (S1 sınıfı)',
+      stepCapabilitiesTitle: 'Misafir Katılım Yetkisi',
+      stepCapabilitiesText: `Misafir olarak tüm öneri maddelerine ve anketlere Seviye 1 sınıfında oy verebilirsiniz (günde ${dailyVoteChanges} kez oy değişikliği).`,
+      upgradeNote: 'Misafir (Seviye 1) oturumu aktif.',
+    };
+  }
+
+  if (tier === 2) {
+    const unlocksComment = minComment === 2;
+    const unlocksPropose = minPropose === 2;
+    const tableParts = ['Oy (S2)'];
+    if (unlocksComment) tableParts.push('Görüş/Yorum');
+    if (unlocksPropose) tableParts.push('Öneri, Anket & Alternatif');
+    if (!unlocksComment && !unlocksPropose) tableParts.push('Destekleme');
+
+    let stepText = 'Oylarınız Seviye 2 güven sınıfına yükselir';
+    if (unlocksComment && unlocksPropose) {
+      stepText += `; ${modPrefix}görüş/yorum yazabilir (günde ${dailyComments} katkı, ${dailyEdits} düzenleme), yeni öneri, anket ve alternatif taslak ekleyebilirsiniz (günde ${dailyProposals} kayıt).`;
+    } else if (unlocksComment) {
+      stepText += `; ${modPrefix}maddelere görüş ve yorum yazabilirsiniz (günde ${dailyComments} katkı, ${dailyEdits} düzenleme). Yeni öneri, anket ve alternatif taslak için Seviye ${minPropose} gerekir.`;
+    } else if (unlocksPropose) {
+      stepText += `; ${modPrefix}yeni öneri, anket ve alternatif taslak ekleyebilirsiniz (günde ${dailyProposals} kayıt). Görüş ve yorum için Seviye ${minComment} gerekir.`;
+    } else {
+      stepText += `; alternatif taslakları destekleyebilirsiniz. Görüş için Seviye ${minComment}, yeni öneri/anket için Seviye ${minPropose} doğrulaması gerekir.`;
+    }
+
+    const unlockedList: string[] = [];
+    if (unlocksComment) unlockedList.push('görüş/yorum');
+    if (unlocksPropose) unlockedList.push('yeni öneri, anket ve alternatif taslak');
+    const upgradeNote =
+      unlockedList.length > 0
+        ? `Seviye 2 (E-posta) tamamlandı; ${unlockedList.join(' ve ')} yetkisi açıldı.`
+        : 'Seviye 2 (E-posta Doğrulaması) tamamlandı.';
+
+    return {
+      tier: 2,
+      ipRuleShort: `En fazla ${maxTier2} üye`,
+      tablePermission: tableParts.join(' + '),
+      stepCapabilitiesTitle: 'Açılan Seviye 2 Yetkileri',
+      stepCapabilitiesText: stepText,
+      upgradeNote,
+    };
+  }
+
+  if (tier === 3) {
+    const unlocksComment = minComment === 3;
+    const unlocksPropose = minPropose === 3;
+    const tableParts = ['Oy (S3)'];
+    if (unlocksComment) tableParts.push('Görüş/Yorum');
+    if (unlocksPropose) tableParts.push('Öneri, Anket & Alternatif');
+    if (!unlocksComment && !unlocksPropose) {
+      tableParts.push(minComment < 3 && minPropose < 3 ? 'Ortak ağ serbest' : 'Yüksek güven (çift kanal)');
+    }
+
+    let stepText = 'Oylarınız Seviye 3 güven sınıfına yükselir';
+    if (unlocksComment && unlocksPropose) {
+      stepText += `; ${modPrefix}görüş/yorum (günde ${dailyComments} katkı) ve yeni öneri, anket, alternatif taslak (günde ${dailyProposals} kayıt) yetkileri açılır.`;
+    } else if (unlocksComment) {
+      stepText += `; ${modPrefix}maddelere görüş ve yorum yazma yetkisi açılır (günde ${dailyComments} katkı, ${dailyEdits} düzenleme).`;
+      if (minPropose > 3) {
+        stepText += ` Yeni öneri/anket ve alternatif taslak için Seviye ${minPropose} gerekir.`;
+      }
+    } else if (unlocksPropose) {
+      stepText += `; ${modPrefix}yeni öneri, anket ve alternatif taslak ekleme yetkisi açılır (günde ${dailyProposals} kayıt).`;
+      if (minComment > 3) {
+        stepText += ` Görüş ve yorum için Seviye ${minComment} gerekir.`;
+      }
+    } else {
+      stepText += '; çift kanal doğrulama ile yüksek güven kazanırsınız.';
+      if (minComment > 3 || minPropose > 3) {
+        const pending: string[] = [];
+        if (minComment > 3) pending.push('görüş/yorum');
+        if (minPropose > 3) pending.push('yeni öneri, anket ve alternatif taslak');
+        stepText += ` ${pending.join(' ve ')} yetkisi Seviye 4 aşamasında açılır.`;
+      }
+    }
+    stepText += ' Telefon numaranız yalnızca maskelenmiş biçimde saklanır.';
+
+    const unlockedList: string[] = [];
+    if (unlocksComment) unlockedList.push('görüş/yorum');
+    if (unlocksPropose) unlockedList.push('yeni öneri, anket ve alternatif taslak');
+    const upgradeNote =
+      unlockedList.length > 0
+        ? `Seviye 3 (Telefon + E-posta) tamamlandı. IP+MAC paylaşım limiti kaldırıldı ve ${unlockedList.join(' ile ')} yetkisi açıldı.`
+        : 'Seviye 3 (Telefon + E-posta) tamamlandı. IP+MAC paylaşım limiti kaldırıldı ve oy güveniniz Seviye 3 sınıfına yükseldi.';
+
+    return {
+      tier: 3,
+      ipRuleShort: 'Paylaşım limiti kalkar',
+      tablePermission: tableParts.join(' + '),
+      stepCapabilitiesTitle: 'Açılan Seviye 3 Yetkileri',
+      stepCapabilitiesText: stepText,
+      upgradeNote,
+    };
+  }
+
+  // tier === 4
+  const unlocksComment = minComment === 4;
+  const unlocksPropose = minPropose === 4;
+  const tableParts = ['En yüksek güven (S4)'];
+  if (unlocksComment) tableParts.push('Görüş/Yorum');
+  if (unlocksPropose) tableParts.push('Öneri, Anket & Alternatif');
+  tableParts.push('Tam yetki');
+
+  let stepText = 'Oylarınız en yüksek güven düzeyi olan Seviye 4 sınıfında sayılır';
+  if (unlocksComment && unlocksPropose) {
+    stepText += `; ${modPrefix}görüş/yorum, yeni öneri, anket ve alternatif taslak ekleme yetkilerinin tamamı bu aşamada açılır ve tekil kimlik rozeti kazanırsınız.`;
+  } else if (unlocksComment) {
+    stepText += `; ${modPrefix}görüş ve yorum yazma yetkisi (günde ${dailyComments} katkı) bu aşamada açılır ve tekil kimlik rozeti kazanırsınız.`;
+  } else if (unlocksPropose) {
+    stepText += `; ${modPrefix}yeni öneri, anket ve alternatif taslak ekleme yetkisi (günde ${dailyProposals} kayıt) bu aşamada açılır ve tekil kimlik rozeti kazanırsınız.`;
+  } else {
+    stepText += ', tüm katılımcı yetkileriniz aktif kalır ve tekil kimlik rozeti kazanırsınız.';
+  }
+
+  return {
+    tier: 4,
+    ipRuleShort: 'Tekil SHA-256 kilidi',
+    tablePermission: tableParts.join(' + '),
+    stepCapabilitiesTitle: 'Açılan Seviye 4 Yetkileri',
+    stepCapabilitiesText: stepText,
+    upgradeNote: 'Seviye 4 (T.C. Kimlik SHA-256) doğrulaması tamamlandı. Tüm yetkiler açıldı.',
+  };
 }
 
 /**

@@ -90,7 +90,7 @@ service cloud.firestore {
         (!('featuredProposalId' in data) || (data.featuredProposalId is string && data.featuredProposalId.size() <= 128)) &&
         data.tier2MaxAccountsPerDevice is int && data.tier2MaxAccountsPerDevice >= 1 && data.tier2MaxAccountsPerDevice <= 10 &&
         data.minTierToComment is int && data.minTierToComment >= 2 && data.minTierToComment <= 4 &&
-        data.minTierToPropose is int && data.minTierToPropose >= 3 && data.minTierToPropose <= 4 &&
+        data.minTierToPropose is int && data.minTierToPropose >= 2 && data.minTierToPropose <= 4 &&
         data.requireAdminModeration is bool &&
         (!('maxVoteChangesPerDay' in data) || (data.maxVoteChangesPerDay is int && data.maxVoteChangesPerDay >= 1 && data.maxVoteChangesPerDay <= 10)) &&
         (!('maxCommentEditsPerDay' in data) || (data.maxCommentEditsPerDay is int && data.maxCommentEditsPerDay >= 1 && data.maxCommentEditsPerDay <= 10)) &&
@@ -106,16 +106,23 @@ service cloud.firestore {
           'id', 'kind', 'title', 'slug', 'category', 'summary', 'description',
           'authorName', 'authorUid', 'authorTier', 'isAuthorVerified',
           'createdAt', 'status', 'tags', 'totalVotes', 'approvalRate', 'itemsCount',
-          'pollOptions'
+          'pollOptions', 'rejectionReason', 'rejectedAt',
+          'archiveRequested', 'archiveRequestReason', 'archiveRequestedAt', 'archivedAt'
         ]) &&
         (!('kind' in data) || data.kind in ['proposal', 'poll']) &&
         data.title is string && data.title.size() >= 4 && data.title.size() <= 220 &&
         data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
         data.summary is string && data.summary.size() >= 4 && data.summary.size() <= 600 &&
         data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120 &&
-        data.status in ['approved', 'pending', 'rejected'] &&
+        data.status in ['draft', 'approved', 'pending', 'rejected', 'archived'] &&
         (!('tags' in data) || (data.tags is list && data.tags.size() <= 10)) &&
-        (!('pollOptions' in data) || (data.pollOptions is list && data.pollOptions.size() <= 60));
+        (!('pollOptions' in data) || (data.pollOptions is list && data.pollOptions.size() <= 60)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 1000)) &&
+        (!('rejectedAt' in data) || (data.rejectedAt is string && data.rejectedAt.size() <= 40)) &&
+        (!('archiveRequested' in data) || data.archiveRequested is bool) &&
+        (!('archiveRequestReason' in data) || (data.archiveRequestReason is string && data.archiveRequestReason.size() <= 1000)) &&
+        (!('archiveRequestedAt' in data) || (data.archiveRequestedAt is string && data.archiveRequestedAt.size() <= 40)) &&
+        (!('archivedAt' in data) || (data.archivedAt is string && data.archivedAt.size() <= 40));
     }
 
     function isValidItem(data) {
@@ -123,13 +130,16 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'proposalId', 'itemNumber', 'title', 'content', 'status',
           'createdAt', 'submittedBy', 'submitterUid', 'isVerifiedSubmitter',
-          'votes', 'votesByTier', 'commentsCount', 'alternativesCount'
+          'votes', 'votesByTier', 'commentsCount', 'alternativesCount',
+          'rejectionReason', 'rejectedAt'
         ]) &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 220 &&
         data.content is string && data.content.size() >= 5 && data.content.size() <= 4000 &&
         data.itemNumber is int && data.itemNumber >= 1 && data.itemNumber <= 9999 &&
-        data.status in ['approved', 'pending', 'rejected'] &&
-        data.votes is map && data.votesByTier is map;
+        data.status in ['draft', 'approved', 'pending', 'rejected', 'archived'] &&
+        data.votes is map && data.votesByTier is map &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 1000)) &&
+        (!('rejectedAt' in data) || (data.rejectedAt is string && data.rejectedAt.size() <= 40));
     }
 
     function isValidComment(data) {
@@ -138,14 +148,17 @@ service cloud.firestore {
           'id', 'itemId', 'proposalId', 'itemNumber', 'proposalTitle',
           'authorName', 'authorUid', 'authorTier', 'isVerified',
           'type', 'text', 'alternativeDraft', 'supportCount',
-          'createdAt', 'editedAt', 'lastEditedDate', 'status'
+          'createdAt', 'editedAt', 'lastEditedDate', 'status',
+          'rejectionReason', 'rejectedAt'
         ]) &&
         data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120 &&
         data.type in ['comment', 'alternative'] &&
         data.text is string && data.text.size() >= 2 && data.text.size() <= 2000 &&
         (!('alternativeDraft' in data) || (data.alternativeDraft is string && data.alternativeDraft.size() <= 4000)) &&
         (!('lastEditedDate' in data) || (data.lastEditedDate is string && data.lastEditedDate.size() == 10)) &&
-        data.status in ['approved', 'pending', 'rejected'];
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 1000)) &&
+        (!('rejectedAt' in data) || (data.rejectedAt is string && data.rejectedAt.size() <= 40)) &&
+        data.status in ['draft', 'approved', 'pending', 'rejected', 'archived'];
     }
 
     function isValidVote(data) {
@@ -219,18 +232,42 @@ service cloud.firestore {
 
     // ---- Proposals ----
     match /proposals/{proposalId} {
-      allow get: if isValidId(proposalId) && (existing().status == 'approved' || isAdmin());
-      allow list: if resource.data.status == 'approved' || isAdmin();
+      allow get: if isValidId(proposalId) && (
+        existing().status == 'approved' ||
+        isAdmin() ||
+        (isSignedIn() && existing().get('authorUid', '') == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'approved' ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.authorUid == request.auth.uid);
       allow create: if isValidId(proposalId) && isValidProposal(incoming()) && (
         isAdmin() || (
           isSignedIn() &&
-          currentUserTier() >= 3 &&
-          incoming().status == 'pending' &&
+          currentUserTier() >= 2 &&
+          incoming().status in ['draft', 'pending'] &&
           incoming().authorUid == request.auth.uid
         )
       );
       allow update: if isValidId(proposalId) && (
         (isAdmin() && isValidProposal(incoming())) || (
+          // Author can edit/submit their own draft or rejected proposal, or withdraw pending back to draft (NEVER self-approve or self-archive)
+          isSignedIn() &&
+          isOwner(existing().get('authorUid', '')) &&
+          isValidProposal(incoming()) &&
+          incoming().authorUid == existing().authorUid &&
+          (
+            (existing().status in ['draft', 'rejected'] && incoming().status in ['draft', 'pending']) ||
+            (existing().status == 'pending' && incoming().status == 'draft')
+          )
+        ) || (
+          // Author of an approved proposal/poll can request (or cancel) archiving; status remains 'approved' until admin approves
+          isSignedIn() &&
+          isOwner(existing().get('authorUid', '')) &&
+          existing().status == 'approved' &&
+          incoming().status == 'approved' &&
+          isValidProposal(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['archiveRequested', 'archiveRequestReason', 'archiveRequestedAt'])
+        ) || (
           // Aggregate vote counter & poll option vote tally update during voting
           incoming().diff(existing()).affectedKeys().hasOnly(['totalVotes', 'approvalRate', 'pollOptions']) &&
           incoming().totalVotes is int && incoming().totalVotes >= 0 &&
@@ -239,23 +276,45 @@ service cloud.firestore {
           incoming().status == existing().status
         )
       );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (
+        isValidId(proposalId) &&
+        isSignedIn() &&
+        isOwner(existing().get('authorUid', '')) &&
+        existing().status in ['draft', 'rejected']
+      );
     }
 
     // ---- Proposal Items ----
     match /items/{itemId} {
-      allow get: if isValidId(itemId) && (existing().status == 'approved' || isAdmin());
-      allow list: if resource.data.status == 'approved' || isAdmin();
+      allow get: if isValidId(itemId) && (
+        existing().status == 'approved' ||
+        isAdmin() ||
+        (isSignedIn() && existing().get('submitterUid', '') == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'approved' ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.submitterUid == request.auth.uid);
       allow create: if isValidId(itemId) && isValidItem(incoming()) && (
         isAdmin() || (
           isSignedIn() &&
-          currentUserTier() >= 3 &&
-          incoming().status == 'pending' &&
+          currentUserTier() >= 2 &&
+          incoming().status in ['draft', 'pending'] &&
           incoming().submitterUid == request.auth.uid
         )
       );
       allow update: if isValidId(itemId) && (
         (isAdmin() && isValidItem(incoming())) || (
+          // Submitter can edit/submit their own draft or rejected item, or withdraw pending back to draft (NEVER self-approve)
+          isSignedIn() &&
+          isOwner(existing().get('submitterUid', '')) &&
+          isValidItem(incoming()) &&
+          incoming().submitterUid == existing().submitterUid &&
+          incoming().proposalId == existing().proposalId &&
+          (
+            (existing().status in ['draft', 'rejected'] && incoming().status in ['draft', 'pending']) ||
+            (existing().status == 'pending' && incoming().status == 'draft')
+          )
+        ) || (
           // Vote count & tier breakdown updates allowed during voting/tier upgrade
           incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'votesByTier']) &&
           incoming().votes is map &&
@@ -264,7 +323,12 @@ service cloud.firestore {
           incoming().proposalId == existing().proposalId
         )
       );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (
+        isValidId(itemId) &&
+        isSignedIn() &&
+        isOwner(existing().get('submitterUid', '')) &&
+        existing().status in ['draft', 'rejected']
+      );
     }
 
     // ---- Comments & Alternative Drafts (1 Comment + 1 Alternative per User per Item, 1 Edit/Day) ----
@@ -283,7 +347,7 @@ service cloud.firestore {
           incoming().status == 'pending' &&
           incoming().authorUid == request.auth.uid && (
             (incoming().type == 'comment' && currentUserTier() >= 2) ||
-            (incoming().type == 'alternative' && currentUserTier() >= 3)
+            (incoming().type == 'alternative' && currentUserTier() >= 2)
           )
         )
       );
@@ -356,6 +420,16 @@ service cloud.firestore {
         )
       );
       allow delete: if isAdmin();
+    }
+
+    // ---- Moderation Notification Mail Queue (Admin Only, Compatible with Trigger Email Extension) ----
+    match /mail/{mailId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(mailId) &&
+        incoming().keys().hasAll(['to', 'message']) &&
+        incoming().to is list && incoming().to.size() == 1 &&
+        incoming().message is map;
     }
   }
 }

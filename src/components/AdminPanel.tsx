@@ -26,8 +26,18 @@ import {
   ExternalLink,
   BarChart3,
   Star,
+  Mail,
+  Send,
+  Archive,
 } from 'lucide-react';
-import { AppSettings, Proposal, ProposalItem, ItemComment, VerificationTier } from '../types';
+import {
+  AppSettings,
+  Proposal,
+  ProposalItem,
+  ItemComment,
+  VerificationTier,
+  RejectionEmailResult,
+} from '../types';
 import { DEFAULT_APP_SETTINGS } from '../data/defaultSettings';
 import { getSecurityLogs, resetToDefaults } from '../utils/storage';
 import { FirestoreConnectionState } from '../firebase';
@@ -50,11 +60,13 @@ interface AdminPanelProps {
   onSeedFirestore: () => Promise<void>;
   onSaveAppSettings: (settings: AppSettings) => AsyncActionResult;
   onApproveProposal: (id: string) => void;
-  onRejectProposal: (id: string) => void;
+  onRejectProposal: (id: string, reason: string) => Promise<RejectionEmailResult>;
+  onApproveArchiveRequest: (id: string) => AsyncActionResult;
+  onDismissArchiveRequest: (id: string) => AsyncActionResult;
   onUpdateProposal: (updated: Proposal) => AsyncActionResult;
   onDeleteProposal: (id: string) => AsyncActionResult;
   onApproveItem: (id: string) => void;
-  onRejectItem: (id: string) => void;
+  onRejectItem: (id: string, reason: string) => Promise<RejectionEmailResult>;
   onCreateAdminItem: (data: {
     proposalId: string;
     itemNumber: number;
@@ -65,7 +77,7 @@ interface AdminPanelProps {
   onUpdateItem: (updated: ProposalItem) => AsyncActionResult;
   onDeleteItem: (id: string) => AsyncActionResult;
   onApproveComment: (id: string) => void;
-  onRejectComment: (id: string) => void;
+  onRejectComment: (id: string, reason: string) => Promise<RejectionEmailResult>;
   onUpdateComment: (updated: ItemComment) => AsyncActionResult;
   onDeleteComment: (id: string) => AsyncActionResult;
   onOpenCreateProposal: () => void;
@@ -75,12 +87,20 @@ interface AdminPanelProps {
 }
 
 type AdminSection = 'queue' | 'folders' | 'comments' | 'constants' | 'security' | 'theme';
-type StatusFilter = 'all' | 'approved' | 'pending' | 'rejected';
+type StatusFilter = 'all' | 'draft' | 'approved' | 'pending' | 'archived' | 'rejected';
 
 const STATUS_BADGE: Record<
-  'approved' | 'pending' | 'rejected',
+  'draft' | 'approved' | 'pending' | 'archived' | 'rejected',
   { label: string; style: React.CSSProperties }
 > = {
+  draft: {
+    label: 'Taslak',
+    style: {
+      backgroundColor: 'var(--color-surface-subtle)',
+      color: 'var(--color-text-secondary)',
+      border: '1px solid var(--color-border-strong)',
+    },
+  },
   approved: {
     label: 'Yayında',
     style: {
@@ -93,6 +113,14 @@ const STATUS_BADGE: Record<
     style: {
       backgroundColor: 'var(--color-accent)',
       color: 'var(--color-accent-text)',
+    },
+  },
+  archived: {
+    label: 'Arşivde (Pasif)',
+    style: {
+      backgroundColor: 'var(--color-surface-subtle)',
+      color: 'var(--color-text-muted)',
+      border: '1px solid var(--color-border)',
     },
   },
   rejected: {
@@ -114,6 +142,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onSaveAppSettings,
   onApproveProposal,
   onRejectProposal,
+  onApproveArchiveRequest,
+  onDismissArchiveRequest,
   onUpdateProposal,
   onDeleteProposal,
   onApproveItem,
@@ -138,6 +168,141 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [editingQueueItemId, setEditingQueueItemId] = useState<string | null>(null);
   const [editingQueueCommentId, setEditingQueueCommentId] = useState<string | null>(null);
 
+  // Rejection reason composer & post-rejection email notification state
+  const [rejectingTarget, setRejectingTarget] = useState<{
+    kind: 'proposal' | 'item' | 'comment';
+    id: string;
+    title: string;
+    authorName: string;
+  } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectSubmitting, setRejectSubmitting] = useState(false);
+  const [lastRejectionResult, setLastRejectionResult] = useState<RejectionEmailResult | null>(null);
+
+  const REJECTION_PRESETS = [
+    'Topluluk kurallarına ve yayın ilkelerine aykırı içerik.',
+    'Yetersiz açıklama veya eksik madde/şık bilgisi.',
+    'Platformda zaten mevcut olan bir içeriğin tekrarı.',
+    'Konu dışı veya reklam/spam niteliğinde gönderi.',
+  ];
+
+  const openRejectBox = (target: {
+    kind: 'proposal' | 'item' | 'comment';
+    id: string;
+    title: string;
+    authorName: string;
+  }) => {
+    if (rejectingTarget?.kind === target.kind && rejectingTarget?.id === target.id) {
+      setRejectingTarget(null);
+      setRejectReason('');
+      return;
+    }
+    setRejectingTarget(target);
+    setRejectReason('');
+  };
+
+  const submitRejectWithReason = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectingTarget) return;
+    const trimmed = rejectReason.trim();
+    if (trimmed.length < 5) return;
+
+    setRejectSubmitting(true);
+    try {
+      let result: RejectionEmailResult;
+      if (rejectingTarget.kind === 'proposal') {
+        result = await onRejectProposal(rejectingTarget.id, trimmed);
+      } else if (rejectingTarget.kind === 'item') {
+        result = await onRejectItem(rejectingTarget.id, trimmed);
+      } else {
+        result = await onRejectComment(rejectingTarget.id, trimmed);
+      }
+      setLastRejectionResult(result);
+      setRejectingTarget(null);
+      setRejectReason('');
+    } finally {
+      setRejectSubmitting(false);
+    }
+  };
+
+  const renderInlineRejectComposer = (kind: 'proposal' | 'item' | 'comment', id: string) => {
+    if (!rejectingTarget || rejectingTarget.kind !== kind || rejectingTarget.id !== id) {
+      return null;
+    }
+    return (
+      <form
+        onSubmit={submitRejectWithReason}
+        className="mt-2 p-3.5 rounded-xl border border-[var(--color-vote-reject)]/35 bg-[var(--color-surface)] space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--color-vote-reject-text)]">
+            <Mail className="w-3.5 h-3.5 shrink-0" />
+            <span>Red Gerekçesi (Doğrulanmış e-posta varsa yazara iletilir)</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setRejectingTarget(null);
+              setRejectReason('');
+            }}
+            className="text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
+          >
+            Kapat
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {REJECTION_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setRejectReason(preset)}
+              className={`px-2 py-1 rounded-md text-[11px] border transition-colors cursor-pointer ${
+                rejectReason === preset
+                  ? 'border-[var(--color-accent-secondary-solid)] bg-[var(--color-accent-secondary)] text-[var(--color-accent-secondary-text)] font-semibold'
+                  : 'border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-strong)]'
+              }`}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+
+        <textarea
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+          rows={2}
+          required
+          minLength={5}
+          maxLength={900}
+          placeholder="Reddetme gerekçesini açık ve yapıcı biçimde yazın (en az 5 karakter)…"
+          className="w-full px-3 py-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)]"
+        />
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setRejectingTarget(null);
+              setRejectReason('');
+            }}
+            className="memleket-btn-outline px-3 py-1.5 text-xs cursor-pointer"
+          >
+            Vazgeç
+          </button>
+          <button
+            type="submit"
+            disabled={rejectSubmitting || rejectReason.trim().length < 5}
+            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 text-white bg-[#B42318] hover:bg-[#912018] disabled:opacity-50 cursor-pointer transition-colors"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{rejectSubmitting ? 'İşleniyor…' : 'Reddet ve Gerekçeyi İlet'}</span>
+          </button>
+        </div>
+      </form>
+    );
+  };
+
   // Proposals & Polls CMS states
   const [folderSearch, setFolderSearch] = useState('');
   const [folderStatusFilter, setFolderStatusFilter] = useState<StatusFilter>('all');
@@ -154,7 +319,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [newItemNumber, setNewItemNumber] = useState<number>(1);
   const [newItemTitle, setNewItemTitle] = useState('');
   const [newItemContent, setNewItemContent] = useState('');
-  const [newItemStatus, setNewItemStatus] = useState<ProposalItem['status']>('approved');
+  const [newItemStatus, setNewItemStatus] = useState<ProposalItem['status']>('pending');
   const [addingItemSaving, setAddingItemSaving] = useState(false);
   const [addingItemError, setAddingItemError] = useState<string | null>(null);
 
@@ -181,10 +346,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [appSettings]);
 
   const pendingProposals = proposals.filter((p) => p.status === 'pending');
+  const archiveRequests = proposals.filter(
+    (p) => p.status === 'approved' && p.archiveRequested === true
+  );
   const pendingItems = items.filter((i) => i.status === 'pending');
   const pendingComments = comments.filter((c) => c.status === 'pending');
   const totalPending =
-    pendingProposals.length + pendingItems.length + pendingComments.length;
+    pendingProposals.length +
+    archiveRequests.length +
+    pendingItems.length +
+    pendingComments.length;
 
   const approvedContents = useMemo(
     () => proposals.filter((p) => p.status === 'approved'),
@@ -257,7 +428,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setNewItemNumber(maxNum + 1);
     setNewItemTitle('');
     setNewItemContent('');
-    setNewItemStatus('approved');
+    setNewItemStatus('pending');
     setAddingItemError(null);
   };
 
@@ -579,6 +750,68 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
         {/* Right Main Content */}
         <section className="lg:col-span-8 memleket-card p-4 sm:p-6 space-y-5 sm:space-y-6">
+          {/* Post-Rejection Email Notification Feedback Banner */}
+          {lastRejectionResult && (
+            <div
+              className="p-3.5 sm:p-4 rounded-xl border flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+              style={
+                lastRejectionResult.emailVerified
+                  ? {
+                      backgroundColor: 'var(--color-accent-secondary)',
+                      borderColor: 'var(--color-accent-secondary-border)',
+                      color: 'var(--color-accent-secondary-text)',
+                    }
+                  : {
+                      backgroundColor: 'var(--color-surface-subtle)',
+                      borderColor: 'var(--color-border-strong)',
+                      color: 'var(--color-text-primary)',
+                    }
+              }
+            >
+              <div className="space-y-1 text-xs min-w-0">
+                <div className="font-bold flex items-center gap-1.5">
+                  <Mail className="w-4 h-4 shrink-0" />
+                  <span>
+                    {lastRejectionResult.emailVerified
+                      ? `Red gerekçesi ${lastRejectionResult.email} adresine iletildi`
+                      : 'İçerik reddedildi (Doğrulanmış e-posta bulunamadı)'}
+                  </span>
+                </div>
+                <p className="opacity-90 leading-relaxed">
+                  <strong>{lastRejectionResult.contentTitle}</strong> ({lastRejectionResult.authorName}) ·{' '}
+                  {lastRejectionResult.emailVerified
+                    ? lastRejectionResult.queuedToMailCollection
+                      ? 'Gerekçe otomatik e-posta kuyruğuna kaydedildi. Dilerseniz e-posta uygulamanızdan da anında gönderebilirsiniz.'
+                      : 'Otomatik kuyruk erişilemedi; aşağıdaki butonla e-posta uygulamanızdan doğrudan gönderebilirsiniz.'
+                    : 'Yazarın kayıtlı ve doğrulanmış e-posta adresi bulunmadığı için e-posta gönderilmedi; red gerekçesi kayda işlendi.'}
+                </p>
+                <div className="text-[11px] opacity-80 italic truncate">
+                  Gerekçe: “{lastRejectionResult.reason}”
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {lastRejectionResult.emailVerified && lastRejectionResult.mailtoUrl && (
+                  <a
+                    href={lastRejectionResult.mailtoUrl}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 bg-[var(--color-surface)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:border-[var(--color-accent-secondary-solid)] transition-colors"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>E-posta Uygulamasında Aç</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLastRejectionResult(null)}
+                  className="p-1.5 rounded-lg hover:bg-black/10 cursor-pointer"
+                  aria-label="Bildirimi kapat"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* SECTION 1: MODERATION QUEUE (WITH EDIT-BEFORE-APPROVE) */}
           {section === 'queue' && (
             <div className="space-y-6">
@@ -606,6 +839,65 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {/* Archive (Deactivation) Requests from Content Authors */}
+                  {archiveRequests.map((p) => (
+                    <div
+                      key={`arch_${p.id}`}
+                      className="p-4 rounded-xl border border-[var(--color-accent-border)] bg-[var(--color-accent)]/35 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className="px-2 py-0.5 rounded font-bold inline-flex items-center gap-1"
+                          style={{
+                            backgroundColor: 'var(--color-primary)',
+                            color: 'var(--color-primary-text)',
+                          }}
+                        >
+                          <Archive className="w-3 h-3" />
+                          <span>Arşive Alma Talebi · {p.kind === 'poll' ? 'Anket' : 'Öneri'}</span>
+                        </span>
+                        <span className="font-semibold text-[var(--color-text-primary)]">
+                          {p.authorName}
+                        </span>
+                        <span className="text-[var(--color-text-muted)]">
+                          · {p.category} · {p.totalVotes.toLocaleString('tr-TR')} Oy
+                        </span>
+                        <span className="ml-auto text-[var(--color-text-muted)]">
+                          {p.archiveRequestedAt ? p.archiveRequestedAt.slice(0, 10) : p.createdAt}
+                        </span>
+                      </div>
+                      <h3 className="font-heading font-semibold text-base text-[var(--color-text-primary)]">
+                        {p.title}
+                      </h3>
+                      {p.archiveRequestReason && (
+                        <div className="p-3 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                          <span className="font-bold text-[var(--color-text-primary)]">
+                            Yazarın Gerekçesi:{' '}
+                          </span>
+                          “{p.archiveRequestReason}”
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => onApproveArchiveRequest(p.id)}
+                          className="memleket-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                          <span>Arşive Al (Pasifleştir)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDismissArchiveRequest(p.id)}
+                          className="memleket-btn-outline px-3.5 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Talebi Reddet (Yayında Kalsın)</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
                   {/* Pending Proposals */}
                   {pendingProposals.map((p) => (
                     <div
@@ -673,13 +965,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onRejectProposal(p.id)}
+                              onClick={() =>
+                                openRejectBox({
+                                  kind: 'proposal',
+                                  id: p.id,
+                                  title: p.title,
+                                  authorName: p.authorName,
+                                })
+                              }
                               className="memleket-btn-outline px-3.5 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
                               <span>Reddet</span>
                             </button>
                           </div>
+                          {renderInlineRejectComposer('proposal', p.id)}
                         </>
                       )}
                     </div>
@@ -751,13 +1051,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onRejectItem(item.id)}
+                                onClick={() =>
+                                  openRejectBox({
+                                    kind: 'item',
+                                    id: item.id,
+                                    title: `Madde ${item.itemNumber}: ${item.title}`,
+                                    authorName: item.submittedBy,
+                                  })
+                                }
                                 className="memleket-btn-outline px-3.5 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <X className="w-3.5 h-3.5" />
                                 <span>Reddet</span>
                               </button>
                             </div>
+                            {renderInlineRejectComposer('item', item.id)}
                           </>
                         )}
                       </div>
@@ -836,13 +1144,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onRejectComment(c.id)}
+                              onClick={() =>
+                                openRejectBox({
+                                  kind: 'comment',
+                                  id: c.id,
+                                  title: `${c.proposalTitle} · Madde ${c.itemNumber}`,
+                                  authorName: c.authorName,
+                                })
+                              }
                               className="memleket-btn-outline px-3.5 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
                               <span>Reddet</span>
                             </button>
                           </div>
+                          {renderInlineRejectComposer('comment', c.id)}
                         </>
                       )}
                     </div>
@@ -982,12 +1298,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 sm:inline-flex sm:self-start items-center gap-1 bg-[var(--color-surface-subtle)] p-1 rounded-lg border border-[var(--color-border)]">
+                <div className="grid grid-cols-3 sm:inline-flex sm:self-start items-center gap-1 bg-[var(--color-surface-subtle)] p-1 rounded-lg border border-[var(--color-border)]">
                   {(
                     [
-                      { key: 'all', label: 'Tüm Durumlar' },
-                      { key: 'approved', label: 'Yayında' },
+                      { key: 'all', label: 'Tümü' },
+                      { key: 'draft', label: 'Taslak' },
                       { key: 'pending', label: 'Bekliyor' },
+                      { key: 'approved', label: 'Yayında' },
+                      { key: 'archived', label: 'Arşivde' },
                       { key: 'rejected', label: 'Red' },
                     ] as const
                   ).map((f) => (
@@ -1080,6 +1398,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   >
                                     {badge.label}
                                   </span>
+                                  {p.status === 'approved' && p.archiveRequested && (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1"
+                                      style={{
+                                        backgroundColor: 'var(--color-accent)',
+                                        color: 'var(--color-accent-text)',
+                                      }}
+                                    >
+                                      <Archive className="w-2.5 h-2.5" />
+                                      Arşiv Talebi Var
+                                    </span>
+                                  )}
                                   {isFeatured && (
                                     <span
                                       className="px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1"
@@ -1172,6 +1502,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 )}
                               </button>
 
+                              {p.status === 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onApproveArchiveRequest(p.id)}
+                                  title="Arşive (pasif duruma) al"
+                                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)] transition-colors"
+                                >
+                                  <Archive className="w-3.5 h-3.5" />
+                                  <span>Arşive Al</span>
+                                </button>
+                              )}
+
+                              {p.status === 'archived' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onApproveProposal(p.id)}
+                                  title="Tekrar yayına al"
+                                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border border-[var(--color-accent-secondary-border)] bg-[var(--color-accent-secondary)] text-[var(--color-accent-secondary-text)] transition-colors"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Tekrar Yayınla</span>
+                                </button>
+                              )}
+
+                              {p.status !== 'rejected' && p.status !== 'archived' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openRejectBox({
+                                      kind: 'proposal',
+                                      id: p.id,
+                                      title: p.title,
+                                      authorName: p.authorName,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-vote-reject-text)] hover:border-[var(--color-vote-reject)] transition-colors"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Reddet</span>
+                                </button>
+                              )}
+
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1185,6 +1557,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </button>
                             </div>
                           </div>
+
+                          {p.rejectionReason && (
+                            <div className="p-2.5 rounded-lg border border-[var(--color-vote-reject)]/25 bg-[var(--color-vote-reject)]/5 text-[11.5px] text-[var(--color-vote-reject-text)]">
+                              <span className="font-semibold">Red Gerekçesi:</span> {p.rejectionReason}
+                            </div>
+                          )}
+
+                          {renderInlineRejectComposer('proposal', p.id)}
 
                           {/* Inline Full Proposal / Poll Editor */}
                           {isEditingFolder && (
@@ -1270,8 +1650,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     }
                                     className="sm:col-span-3 h-10 sm:h-8 px-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs cursor-pointer"
                                   >
-                                    <option value="approved">Doğrudan Yayınla</option>
                                     <option value="pending">Onay Kuyruğuna Al</option>
+                                    <option value="draft">Taslak Olarak Kaydet</option>
                                   </select>
                                 </div>
                                 <textarea
@@ -1586,6 +1966,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </div>
                             )}
 
+                            {c.rejectionReason && (
+                              <div className="p-2.5 rounded-lg border border-[var(--color-vote-reject)]/25 bg-[var(--color-vote-reject)]/5 text-[11.5px] text-[var(--color-vote-reject-text)]">
+                                <span className="font-semibold">Red Gerekçesi:</span> {c.rejectionReason}
+                              </div>
+                            )}
+
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                               <button
                                 type="button"
@@ -1608,7 +1994,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               {c.status !== 'rejected' && (
                                 <button
                                   type="button"
-                                  onClick={() => onRejectComment(c.id)}
+                                  onClick={() =>
+                                    openRejectBox({
+                                      kind: 'comment',
+                                      id: c.id,
+                                      title: `${c.proposalTitle} · Madde ${c.itemNumber}`,
+                                      authorName: c.authorName,
+                                    })
+                                  }
                                   className="memleket-btn-outline px-3 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" />
@@ -1616,6 +2009,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 </button>
                               )}
                             </div>
+                            {renderInlineRejectComposer('comment', c.id)}
                           </>
                         )}
                       </div>
@@ -1911,7 +2305,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                   <div className="space-y-1">
                     <label className="block text-[11px] font-semibold text-[var(--color-text-secondary)]">
-                      Yeni Öneri / Alternatif Seviyesi
+                      Yeni Öneri / Anket / Alternatif Seviyesi
                     </label>
                     <select
                       value={draftSettings.minTierToPropose}
@@ -1923,6 +2317,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       }
                       className="w-full h-9 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs text-[var(--color-text-primary)] cursor-pointer"
                     >
+                      <option value={2}>Seviye 2 (E-posta Onaylı Üye)</option>
                       <option value={3}>Seviye 3 (Telefon + E-posta)</option>
                       <option value={4}>Seviye 4 (TCKN SHA-256)</option>
                     </select>

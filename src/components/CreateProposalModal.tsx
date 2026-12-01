@@ -46,8 +46,12 @@ interface CreateProposalModalProps {
   categories?: string[];
   defaultTags?: string[];
   minTierToPropose?: VerificationTier;
+  /** Verilirse 1. adımı atlayıp doğrudan seçili türle 2. adımdan açılır */
+  initialKind?: ContentKind | null;
   onOpenVerification: () => void;
-  onSubmitContent: (data: CreateProposalSubmission) => void;
+  onSubmitContent: (
+    data: CreateProposalSubmission
+  ) => Promise<{ ok: boolean; syncedToDb?: boolean; error?: string }>;
 }
 
 interface ContentTypeCardDef {
@@ -117,7 +121,8 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
   citizen,
   categories = DEFAULT_APP_SETTINGS.categories,
   defaultTags = DEFAULT_APP_SETTINGS.defaultTags,
-  minTierToPropose = 4,
+  minTierToPropose = 2,
+  initialKind = null,
   onOpenVerification,
   onSubmitContent,
 }) => {
@@ -147,6 +152,8 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
   const [showLogoFields, setShowLogoFields] = useState(false);
 
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitWarning, setSubmitWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -155,14 +162,25 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
     }
   }, [safeCategories, category]);
 
-  // Reset wizard cleanly when modal re-opens
+  // Reset wizard cleanly when modal re-opens; jump directly to Step 2 if initialKind is provided
   useEffect(() => {
     if (isOpen) {
-      setStep(1);
+      if (initialKind === 'proposal' || initialKind === 'poll') {
+        setSelectedKind(initialKind);
+        setStep(2);
+        if (initialKind === 'poll') {
+          const electionCat = safeCategories.find((c) => c.toLowerCase().includes('seçim'));
+          if (electionCat) setCategory(electionCat);
+        }
+      } else {
+        setStep(1);
+      }
       setError(null);
+      setSubmitWarning(null);
+      setSubmitting(false);
       setSubmitted(false);
     }
-  }, [isOpen]);
+  }, [isOpen, initialKind]);
 
   if (!isOpen) return null;
 
@@ -238,9 +256,11 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
     setPollOptions((prev) => prev.filter((o) => o.id !== id));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
+    setSubmitWarning(null);
 
     if (!isAllowedTier) {
       onOpenVerification();
@@ -257,6 +277,8 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
       .map((t) => t.trim().replace(/^#/, ''))
       .filter(Boolean)
       .slice(0, 8);
+
+    let payload: CreateProposalSubmission;
 
     if (selectedKind === 'proposal') {
       if (!description.trim()) {
@@ -280,7 +302,7 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
         return;
       }
 
-      onSubmitContent({
+      payload = {
         kind: 'proposal',
         title: title.trim(),
         category,
@@ -288,7 +310,7 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
         description: description.trim(),
         tags: tags.length > 0 ? tags : [defaultTags[0] || 'ToplumsalKatılım'],
         articles: cleanedArticles,
-      });
+      };
     } else {
       const cleanedOptions = pollOptions
         .map((o) => ({
@@ -309,7 +331,7 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
         return;
       }
 
-      onSubmitContent({
+      payload = {
         kind: 'poll',
         title: title.trim(),
         category,
@@ -317,15 +339,29 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
         description: description.trim() || summary.trim(),
         tags: tags.length > 0 ? tags : ['Anket', category.split('&')[0].trim()],
         pollOptions: cleanedOptions,
-      });
+      };
     }
 
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      resetFormState();
-      onClose();
-    }, 1500);
+    setSubmitting(true);
+    try {
+      const res = await onSubmitContent(payload);
+      if (!res.ok) {
+        setError(res.error || 'Taslak kaydedilemedi.');
+        return;
+      }
+      if (res.syncedToDb === false && res.error) {
+        setSubmitWarning(res.error);
+      }
+      setSubmitted(true);
+      setTimeout(() => {
+        setSubmitted(false);
+        setSubmitWarning(null);
+        resetFormState();
+        onClose();
+      }, 1600);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -434,12 +470,15 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
             >
               <ShieldAlert className="w-8 h-8 mx-auto" />
               <h4 className="font-heading font-semibold text-base">
-                Seviye {minTierToPropose} Doğrulaması Gerekli
+                {minTierToPropose === 2
+                  ? 'Üyelik ve E-posta Doğrulaması (Seviye 2) Gerekli'
+                  : `Seviye ${minTierToPropose} Doğrulaması Gerekli`}
               </h4>
               <p className="text-xs max-w-md mx-auto opacity-90 leading-relaxed">
-                Yeni öneri klasörü veya kamuoyu anketi başlatmak için doğrulamanızı Seviye{' '}
-                {minTierToPropose} düzeyine yükseltmeniz gerekir. Mevcut seviyeniz:{' '}
-                <strong>Seviye {citizen.tier}</strong>.
+                {minTierToPropose === 2
+                  ? 'Yeni öneri veya anket ekleyebilmek için üye olup e-posta adresinizi doğrulamanız yeterlidir. Eklenen tüm içerikler yönetici onayının ardından yayına alınır.'
+                  : `Yeni öneri klasörü veya kamuoyu anketi başlatmak için doğrulamanızı Seviye ${minTierToPropose} düzeyine yükseltmeniz gerekir.`}{' '}
+                Mevcut seviyeniz: <strong>Seviye {citizen.tier}</strong>.
               </p>
               <button
                 type="button"
@@ -450,7 +489,11 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
                 className="memleket-btn-decision w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>Doğrulamayı Seviye {minTierToPropose}’e Yükselt</span>
+                <span>
+                  {minTierToPropose === 2
+                    ? 'Üye Ol / E-postanı Doğrula (Seviye 2)'
+                    : `Doğrulamayı Seviye ${minTierToPropose}’e Yükselt`}
+                </span>
               </button>
             </div>
           ) : submitted ? (
@@ -463,17 +506,18 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
             >
               <FileCheck2 className="w-10 h-10 mx-auto" />
               <h4 className="font-heading font-semibold text-lg">
-                {selectedKind === 'poll' ? 'Anketiniz İletildi' : 'Öneriniz İletildi'}
+                {selectedKind === 'poll' ? 'Anket Taslağı Kaydedildi' : 'Öneri Taslağı Kaydedildi'}
               </h4>
-              <p className="text-xs opacity-90">
-                {citizen.isAdmin
-                  ? selectedKind === 'poll'
-                    ? 'Yeni anket doğrudan yayına alındı.'
-                    : 'Yeni öneri klasörü ve maddeleri doğrudan yayına alındı.'
-                  : selectedKind === 'poll'
-                  ? 'Yeni anket ve şıkları yönetici onayına gönderildi.'
-                  : 'Yeni öneri klasörü ve maddeleri yönetici onayına gönderildi.'}
+              <p className="text-xs opacity-90 max-w-md mx-auto leading-relaxed">
+                {selectedKind === 'poll'
+                  ? 'Anketiniz taslak olarak veritabanına ve Panelim ekranına kaydedildi. Dilediğiniz gibi düzenleyip "Onaya Gönder" butonuna bastığınızda yönetici onayına iletilecektir.'
+                  : 'Öneriniz ve maddeleri taslak olarak veritabanına ve Panelim ekranına kaydedildi. Kontrol edip "Onaya Gönder" butonuna bastığınızda yönetici onayına iletilecektir.'}
               </p>
+              {submitWarning && (
+                <p className="text-[11px] pt-1 font-semibold opacity-95">
+                  Not: {submitWarning}
+                </p>
+              )}
             </div>
           ) : step === 1 ? (
             /* ================= STEP 1: CONTENT TYPE SELECTOR ================= */
@@ -876,16 +920,11 @@ export const CreateProposalModal: React.FC<CreateProposalModalProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="memleket-btn-primary h-10 sm:h-auto justify-center px-5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    disabled={submitting}
+                    className="memleket-btn-primary h-10 sm:h-auto justify-center px-5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
-                    <span>
-                      {citizen.isAdmin
-                        ? selectedKind === 'poll'
-                          ? 'Anketi Yayınla'
-                          : 'Öneriyi Yayınla'
-                        : 'Onaya Gönder'}
-                    </span>
+                    <span>{submitting ? 'Veritabanına Kaydediliyor…' : 'Taslak Olarak Kaydet'}</span>
                   </button>
                 </div>
               </div>

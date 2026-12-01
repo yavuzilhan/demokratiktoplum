@@ -60,11 +60,19 @@
         "authorTier": { "type": "integer", "enum": [1, 2, 3, 4] },
         "isAuthorVerified": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 },
-        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "status": { "type": "string", "enum": ["draft", "approved", "pending", "rejected", "archived"] },
+        "kind": { "type": "string", "enum": ["proposal", "poll"] },
         "tags": { "type": "array", "maxLength": 10 },
         "totalVotes": { "type": "integer" },
         "approvalRate": { "type": "integer" },
-        "itemsCount": { "type": "integer" }
+        "itemsCount": { "type": "integer" },
+        "pollOptions": { "type": "array", "maxLength": 60 },
+        "rejectionReason": { "type": "string", "maxLength": 1000 },
+        "rejectedAt": { "type": "string", "maxLength": 40 },
+        "archiveRequested": { "type": "boolean" },
+        "archiveRequestReason": { "type": "string", "maxLength": 1000 },
+        "archiveRequestedAt": { "type": "string", "maxLength": 40 },
+        "archivedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["id", "title", "category", "summary", "authorName", "status", "createdAt"]
     },
@@ -78,7 +86,7 @@
         "itemNumber": { "type": "integer" },
         "title": { "type": "string", "minLength": 3, "maxLength": 220 },
         "content": { "type": "string", "minLength": 5, "maxLength": 4000 },
-        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "status": { "type": "string", "enum": ["draft", "approved", "pending", "rejected", "archived"] },
         "createdAt": { "type": "string", "maxLength": 64 },
         "submittedBy": { "type": "string", "maxLength": 120 },
         "submitterUid": { "type": "string", "maxLength": 128 },
@@ -109,7 +117,7 @@
         "alternativeDraft": { "type": "string", "maxLength": 4000 },
         "supportCount": { "type": "integer" },
         "createdAt": { "type": "string", "maxLength": 64 },
-        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] }
+        "status": { "type": "string", "enum": ["draft", "approved", "pending", "rejected", "archived"] }
       },
       "required": ["id", "itemId", "proposalId", "authorName", "type", "text", "status"]
     },

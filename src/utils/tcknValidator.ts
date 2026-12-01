@@ -160,7 +160,11 @@ export const TIER_META: Record<VerificationTier, TierMeta> = {
     shortLabel: 'Seviye 2 · E-posta',
     label: 'E-posta Doğrulanmış Üye',
     ipRule: 'Aynı IP + MAC için en fazla 3 hesap',
-    permissions: ['Madde oylama (Seviye 2 sınıfı)', 'Geçmiş oyların otomatik yükseltilmesi', 'Alternatif destekleme'],
+    permissions: [
+      'Oy verme (Seviye 2 sınıfı)',
+      'Yeni öneri ve anket ekleme (yönetici onaylı)',
+      'Alternatif madde taslağı ve destekleme',
+    ],
     weightDesc: 'Kayıtlı ve doğrulanmış e-posta',
   },
   3: {
@@ -177,10 +181,9 @@ export const TIER_META: Record<VerificationTier, TierMeta> = {
     label: 'Tam Doğrulanmış (TCKN SHA-256)',
     ipRule: 'SHA-256 tekil kimlik kilidi (ham TCKN asla kaydedilmez)',
     permissions: [
-      'Madde oylama (Seviye 4 en yüksek güven)',
-      'Görüş ve yorum yazma',
-      'Alternatif madde taslağı önerme',
-      'Yeni öneri klasörü ve madde ekleme',
+      'Oy verme (Seviye 4 en yüksek güven sınıfı)',
+      'Tüm katılımcı yetkileri (öneri, anket, görüş, alternatif)',
+      'Tekil kimlik doğrulamalı rozet',
     ],
     weightDesc: 'En yüksek demokratik güven düzeyi',
   },

@@ -212,6 +212,45 @@ export async function fetchUserVotesFromFirestore(uid: string): Promise<VoteReco
 }
 
 /**
+ * Oturum açmış kullanıcının kendi oluşturduğu öneri/anket, madde ve yorumlarını
+ * (taslak, onay bekleyen, yayında ve reddedilen dahil) Firestore'dan çeker.
+ */
+export async function fetchUserOwnContentFromFirestore(uid: string): Promise<{
+  proposals: Proposal[] | null;
+  items: ProposalItem[] | null;
+  comments: ItemComment[] | null;
+}> {
+  const [pRes, iRes, cRes] = await Promise.allSettled([
+    getDocs(query(collection(db, 'proposals'), where('authorUid', '==', uid))),
+    getDocs(query(collection(db, 'items'), where('submitterUid', '==', uid))),
+    getDocs(query(collection(db, 'comments'), where('authorUid', '==', uid))),
+  ]);
+
+  let proposals: Proposal[] | null = null;
+  if (pRes.status === 'fulfilled') {
+    proposals = pRes.value.empty ? null : pRes.value.docs.map((d) => d.data() as Proposal);
+  } else {
+    logStructuredError(pRes.reason, OperationType.LIST, `proposals?authorUid=${uid}`);
+  }
+
+  let items: ProposalItem[] | null = null;
+  if (iRes.status === 'fulfilled') {
+    items = iRes.value.empty ? null : iRes.value.docs.map((d) => d.data() as ProposalItem);
+  } else {
+    logStructuredError(iRes.reason, OperationType.LIST, `items?submitterUid=${uid}`);
+  }
+
+  let comments: ItemComment[] | null = null;
+  if (cRes.status === 'fulfilled') {
+    comments = cRes.value.empty ? null : cRes.value.docs.map((d) => d.data() as ItemComment);
+  } else {
+    logStructuredError(cRes.reason, OperationType.LIST, `comments?authorUid=${uid}`);
+  }
+
+  return { proposals, items, comments };
+}
+
+/**
  * Yalnızca `users/{uid}.admin === true` olan yönetici paneli açtığında tüm moderasyon kuyruğunu çeker.
  */
 export async function fetchAdminArchiveFromFirestore(): Promise<{
@@ -704,10 +743,31 @@ export async function syncProposalToFirestore(
   proposal: Proposal
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    await setDoc(doc(db, 'proposals', proposal.id), stripUndefined(proposal), { merge: true });
+    await setDoc(doc(db, 'proposals', proposal.id), stripUndefined(proposal));
     return { ok: true };
   } catch (error) {
     logStructuredError(error, OperationType.WRITE, `proposals/${proposal.id}`);
+    return { ok: false, error: extractReadableError(error) };
+  }
+}
+
+export async function syncProposalArchiveRequestToFirestore(
+  proposalId: string,
+  params: {
+    archiveRequested: boolean;
+    archiveRequestReason?: string;
+    archiveRequestedAt?: string;
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await updateDoc(doc(db, 'proposals', proposalId), {
+      archiveRequested: params.archiveRequested,
+      archiveRequestReason: params.archiveRequestReason || '',
+      archiveRequestedAt: params.archiveRequestedAt || '',
+    });
+    return { ok: true };
+  } catch (error) {
+    logStructuredError(error, OperationType.UPDATE, `proposals/${proposalId}`);
     return { ok: false, error: extractReadableError(error) };
   }
 }
@@ -716,7 +776,7 @@ export async function syncItemToFirestore(
   item: ProposalItem
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    await setDoc(doc(db, 'items', item.id), stripUndefined(item), { merge: true });
+    await setDoc(doc(db, 'items', item.id), stripUndefined(item));
     return { ok: true };
   } catch (error) {
     logStructuredError(error, OperationType.WRITE, `items/${item.id}`);
@@ -789,3 +849,123 @@ export async function syncCommentSupportToFirestore(commentId: string, supportCo
     logStructuredError(error, OperationType.UPDATE, `comments/${commentId}`);
   }
 }
+
+const CONTENT_TYPE_LABELS: Record<'proposal' | 'poll' | 'item' | 'comment' | 'alternative', string> = {
+  proposal: 'Öneri Klasörü',
+  poll: 'Anket',
+  item: 'Öneri Maddesi',
+  comment: 'Görüş / Yorum',
+  alternative: 'Alternatif Madde Taslağı',
+};
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildRejectionEmailContent(params: {
+  toEmail: string;
+  authorName: string;
+  contentType: 'proposal' | 'poll' | 'item' | 'comment' | 'alternative';
+  contentTitle: string;
+  reason: string;
+}): { subject: string; text: string; html: string; mailtoUrl: string } {
+  const typeLabel = CONTENT_TYPE_LABELS[params.contentType];
+  const safeReason = params.reason.trim() || 'Topluluk yayın ve moderasyon ilkelerine uygun bulunmadı.';
+  const subject = `demokratiktoplum · ${typeLabel} İnceleme Sonucu`;
+
+  const text = [
+    `Merhaba ${params.authorName || 'Katılımcımız'},`,
+    '',
+    `demokratiktoplum platformuna gönderdiğiniz "${params.contentTitle}" başlıklı ${typeLabel.toLowerCase()} moderasyon ekibimiz tarafından incelenmiş ve mevcut haliyle yayına alınamamıştır.`,
+    '',
+    `Red Gerekçesi:`,
+    safeReason,
+    '',
+    `İçeriğinizi bu geri bildirim doğrultusunda düzenleyerek yeniden gönderebilirsiniz.`,
+    '',
+    `Katılımınız için teşekkür ederiz,`,
+    `demokratiktoplum Moderasyon Ekibi`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; color: #161816; line-height: 1.6;">
+      <div style="padding: 20px 24px; background: #141614; color: #F7F7F4; border-radius: 12px 12px 0 0;">
+        <div style="font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #8FDDB4; font-weight: 700;">demokratiktoplum</div>
+        <h2 style="margin: 6px 0 0; font-size: 18px;">${escapeHtml(typeLabel)} İnceleme Sonucu</h2>
+      </div>
+      <div style="padding: 24px; border: 1px solid #E2E5E2; border-top: 0; border-radius: 0 0 12px 12px; background: #FFFFFF;">
+        <p style="margin: 0 0 12px;">Merhaba <strong>${escapeHtml(params.authorName || 'Katılımcımız')}</strong>,</p>
+        <p style="margin: 0 0 14px;">Platformumuza gönderdiğiniz <strong>“${escapeHtml(params.contentTitle)}”</strong> başlıklı ${escapeHtml(typeLabel.toLowerCase())} moderasyon ekibimiz tarafından incelenmiş ve mevcut haliyle yayına alınamamıştır.</p>
+        <div style="padding: 14px 16px; background: #F5F7F5; border-left: 4px solid #166B45; border-radius: 6px; margin: 0 0 16px;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #526158; font-weight: 700; margin-bottom: 4px;">Red Gerekçesi</div>
+          <div style="white-space: pre-wrap; color: #161816;">${escapeHtml(safeReason)}</div>
+        </div>
+        <p style="margin: 0 0 16px; font-size: 13px; color: #4A554E;">İçeriğinizi bu geri bildirim doğrultusunda düzenleyerek yeniden onaya gönderebilirsiniz.</p>
+        <p style="margin: 0; font-size: 13px; color: #4A554E;">Katılımınız için teşekkür ederiz,<br/><strong>demokratiktoplum Moderasyon Ekibi</strong></p>
+      </div>
+    </div>
+  `.trim();
+
+  const mailtoUrl = `mailto:${encodeURIComponent(params.toEmail)}?subject=${encodeURIComponent(
+    subject
+  )}&body=${encodeURIComponent(text)}`;
+
+  return { subject, text, html, mailtoUrl };
+}
+
+/**
+ * Reddedilen içeriğin doğrulanmış e-posta adresine sahip yazarına geri bildirim e-postasını
+ * `mail` koleksiyonuna yazar (otomatik e-posta servisi kuyruğu) ve anında gönderim için mailto URL döndürür.
+ */
+export async function queueRejectionEmailInFirestore(params: {
+  toEmail: string;
+  authorUid: string;
+  authorName: string;
+  contentType: 'proposal' | 'poll' | 'item' | 'comment' | 'alternative';
+  contentId: string;
+  contentTitle: string;
+  reason: string;
+}): Promise<{ queued: boolean; mailtoUrl: string; error?: string }> {
+  const { subject, text, html, mailtoUrl } = buildRejectionEmailContent({
+    toEmail: params.toEmail,
+    authorName: params.authorName,
+    contentType: params.contentType,
+    contentTitle: params.contentTitle,
+    reason: params.reason,
+  });
+
+  const mailId = `rej_${params.contentType}_${params.contentId}_${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  try {
+    await setDoc(
+      doc(db, 'mail', mailId),
+      stripUndefined({
+        to: [params.toEmail],
+        message: {
+          subject,
+          text,
+          html,
+        },
+        meta: {
+          type: 'moderation_rejection',
+          contentType: params.contentType,
+          contentId: params.contentId,
+          contentTitle: params.contentTitle,
+          authorUid: params.authorUid,
+          reason: params.reason.trim(),
+          createdAt: new Date().toISOString(),
+        },
+      })
+    );
+    return { queued: true, mailtoUrl };
+  } catch (error) {
+    logStructuredError(error, OperationType.WRITE, `mail/${mailId}`);
+    return { queued: false, mailtoUrl, error: extractReadableError(error) };
+  }
+}
+

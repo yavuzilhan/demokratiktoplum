@@ -15,6 +15,7 @@ import {
   LogOut,
   Fingerprint,
   FolderOpen,
+  LayoutDashboard,
   X,
   ChevronDown,
 } from 'lucide-react';
@@ -34,9 +35,12 @@ interface HeaderProps {
   onOpenCreateProposal: () => void;
   onSignOut: () => void;
   pendingCount: number;
+  userDraftCount: number;
   isAdminView: boolean;
+  isUserPanelView: boolean;
   isDetailView?: boolean;
   onToggleAdminView: () => void;
+  onToggleUserPanel: () => void;
   onGoHome: () => void;
 }
 
@@ -48,9 +52,12 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCreateProposal,
   onSignOut,
   pendingCount,
+  userDraftCount,
   isAdminView,
+  isUserPanelView,
   isDetailView = false,
   onToggleAdminView,
+  onToggleUserPanel,
   onGoHome,
 }) => {
   const isDark = activeTheme.mode === 'dark';
@@ -378,6 +385,45 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
+        {/* User Personal Panel Link — Available to ALL signed-in users (including admins) */}
+        {isSignedIn && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsProfileOpen(false);
+              onToggleUserPanel();
+            }}
+            className="w-full h-11 md:h-9 px-3.5 rounded-lg flex items-center justify-between text-xs font-semibold transition-colors cursor-pointer border"
+            style={{
+              backgroundColor: isUserPanelView
+                ? 'var(--color-accent-secondary)'
+                : 'var(--color-surface)',
+              borderColor: isUserPanelView
+                ? 'var(--color-accent-secondary-border)'
+                : 'var(--color-border-strong)',
+              color: isUserPanelView
+                ? 'var(--color-accent-secondary-text)'
+                : 'var(--color-text-primary)',
+            }}
+          >
+            <span className="inline-flex items-center gap-2">
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>{isUserPanelView ? 'Panelimden Çık' : 'Panelim (Taslaklarım & Gönderilerim)'}</span>
+            </span>
+            {userDraftCount > 0 && (
+              <span
+                className="min-w-[20px] h-[20px] px-1.5 rounded-full text-[10.5px] font-bold inline-flex items-center justify-center tabular-nums"
+                style={{
+                  backgroundColor: 'var(--color-accent-secondary-solid)',
+                  color: '#FFFFFF',
+                }}
+              >
+                {userDraftCount}
+              </span>
+            )}
+          </button>
+        )}
+
         {/* Bottom Dark Admin Link — Strictly visible ONLY when users/{uid}.admin === true */}
         {isAdmin && (
           <button
@@ -451,13 +497,42 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={handleGoHomeAndScroll}
               className={`inline-flex items-center px-3 py-1.5 rounded-lg text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                !isAdminView
+                !isAdminView && !isUserPanelView
                   ? 'text-[var(--color-text-primary)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-accent-text)] hover:bg-[var(--color-surface-subtle)]'
               }`}
             >
               Dosyalar
             </button>
+
+            {isSignedIn && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsProfileOpen(false);
+                  onToggleUserPanel();
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  isUserPanelView
+                    ? 'bg-[var(--color-accent-secondary)] text-[var(--color-accent-secondary-text)] font-semibold'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-accent-text)] hover:bg-[var(--color-surface-subtle)]'
+                }`}
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span>Panelim</span>
+                {userDraftCount > 0 && (
+                  <span
+                    className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums"
+                    style={{
+                      backgroundColor: 'var(--color-accent-secondary-solid)',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    {userDraftCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <span className="w-px h-5 bg-[var(--color-border)] mx-1" aria-hidden="true" />
 
@@ -684,7 +759,9 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
                 <span
                   className={`text-[10px] font-semibold tracking-tight leading-none ${
-                    isProfileOpen || isAdminView ? 'text-[#6FD9A4]' : 'text-white'
+                    isProfileOpen || isAdminView || isUserPanelView
+                      ? 'text-[#6FD9A4]'
+                      : 'text-white'
                   }`}
                 >
                   Profil

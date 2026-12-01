@@ -3,7 +3,7 @@
  * 4 Kademeli Doğrulama, SHA-256 TCKN Güvenliği ve Kademeli Oy Sistemi
  */
 
-export type ModerationStatus = 'approved' | 'pending' | 'rejected';
+export type ModerationStatus = 'draft' | 'approved' | 'pending' | 'rejected' | 'archived';
 
 export type ContentKind = 'proposal' | 'poll';
 
@@ -14,9 +14,9 @@ export type CommentType = 'comment' | 'alternative';
 /**
  * 4 Kademeli Doğrulama Seviyesi:
  * 1: Misafir Kullanıcı (IP + MAC tekil, max 1)
- * 2: E-posta Doğrulanmış Üye (IP + MAC max 3 hesap)
+ * 2: E-posta Doğrulanmış Üye (IP + MAC max 3 hesap, onaylı yeni öneri ve anket ekleme)
  * 3: E-posta + Telefon Doğrulanmış Üye (IP + MAC paylaşım limiti kalkar, yorum yetkisi açılır)
- * 4: E-posta + Telefon + T.C. Kimlik (SHA-256) Doğrulanmış Üye (Tam yetki: alternatif taslak + yeni öneri/madde)
+ * 4: E-posta + Telefon + T.C. Kimlik (SHA-256) Doğrulanmış Üye (En yüksek güven sınıfı)
  */
 export type VerificationTier = 1 | 2 | 3 | 4;
 
@@ -71,6 +71,8 @@ export interface ProposalItem {
   votesByTier: TierVoteBreakdown;
   commentsCount: number;
   alternativesCount: number;
+  rejectionReason?: string;
+  rejectedAt?: string;
 }
 
 export interface Proposal {
@@ -92,6 +94,13 @@ export interface Proposal {
   approvalRate: number; // Önerilerde 0 - 100 kabul oranı; anketlerde öndeki şıkkın yüzdesi
   itemsCount: number; // Önerilerde madde sayısı; anketlerde şık sayısı
   pollOptions?: PollOption[];
+  rejectionReason?: string;
+  rejectedAt?: string;
+  /** Yazar tarafından gönderilen arşive (pasif duruma) alma talebi (yönetici onayı gerektirir) */
+  archiveRequested?: boolean;
+  archiveRequestReason?: string;
+  archiveRequestedAt?: string;
+  archivedAt?: string;
 }
 
 export interface ItemComment {
@@ -113,6 +122,21 @@ export interface ItemComment {
   /** Son kullanıcı düzenleme tarihi (YYYY-MM-DD) — günde 1 düzenleme limiti için */
   lastEditedDate?: string;
   status: ModerationStatus;
+  rejectionReason?: string;
+  rejectedAt?: string;
+}
+
+export interface RejectionEmailResult {
+  ok: boolean;
+  contentType: 'proposal' | 'poll' | 'item' | 'comment' | 'alternative';
+  contentTitle: string;
+  authorName: string;
+  reason: string;
+  email?: string;
+  emailVerified: boolean;
+  queuedToMailCollection: boolean;
+  mailtoUrl?: string;
+  error?: string;
 }
 
 export interface VoteRecord {

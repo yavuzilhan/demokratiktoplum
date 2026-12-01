@@ -26,6 +26,7 @@ import {
   CitizenProfile,
   ProposalSortOption,
   VerificationTier,
+  RejectionEmailResult,
 } from './types';
 import { INITIAL_ELECTION_POLL } from './data/turkishParties';
 import {
@@ -70,14 +71,17 @@ import {
   fetchAppSettingsFromFirestore,
   fetchProposalDetailsFromFirestore,
   fetchProposalsFromFirestore,
+  fetchUserOwnContentFromFirestore,
   fetchUserVotesFromFirestore,
   loadUserProfileFromFirestore,
+  queueRejectionEmailInFirestore,
   saveAppSettingsToFirestore,
   seedArchiveToFirestore,
   syncCommentSupportToFirestore,
   syncCommentToFirestore,
   syncItemToFirestore,
   syncPollVoteToFirestore,
+  syncProposalArchiveRequestToFirestore,
   syncProposalToFirestore,
   syncUpgradedVotesToFirestore,
   syncVoteToFirestore,
@@ -96,6 +100,7 @@ import {
 } from './components/CreateProposalModal';
 import { AddItemModal } from './components/AddItemModal';
 import { AdminPanel } from './components/AdminPanel';
+import { UserPanel } from './components/UserPanel';
 import { ThemeConfigModal } from './components/ThemeConfigModal';
 import { BrandGuideModal } from './components/BrandGuideModal';
 
@@ -114,6 +119,8 @@ export default function App() {
   // Navigation & View state
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [isAdminView, setIsAdminView] = useState(false);
+  const [isUserPanelView, setIsUserPanelView] = useState(false);
+  const [unsyncedProposalIds, setUnsyncedProposalIds] = useState<string[]>([]);
 
   // Modals
   const [isVerificationOpen, setIsVerificationOpen] = useState(false);
@@ -122,6 +129,7 @@ export default function App() {
     authMode?: 'login' | 'register';
   }>({});
   const [isCreateProposalOpen, setIsCreateProposalOpen] = useState(false);
+  const [createModalInitialKind, setCreateModalInitialKind] = useState<ContentKind | null>(null);
   const [isAddItemOpen, setIsAddItemOpen] = useState(false);
   const [addItemProposalId, setAddItemProposalId] = useState<string | null>(null);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
@@ -133,6 +141,23 @@ export default function App() {
   }) => {
     setVerificationModalOptions(options || {});
     setIsVerificationOpen(true);
+  };
+
+  const openCreateContentModal = (initialKind?: ContentKind) => {
+    if (!citizen.isAdmin && citizen.tier < appSettings.minTierToPropose) {
+      openVerificationModal({
+        step: appSettings.minTierToPropose,
+        authMode: 'register',
+      });
+      showToast(
+        appSettings.minTierToPropose === 2
+          ? 'Öneri veya anket ekleyebilmek için üye olup e-posta adresinizi doğrulamanız (Seviye 2) gerekir.'
+          : `Öneri veya anket ekleyebilmek için Seviye ${appSettings.minTierToPropose} doğrulaması gerekir.`
+      );
+      return;
+    }
+    setCreateModalInitialKind(initialKind ?? null);
+    setIsCreateProposalOpen(true);
   };
 
   // Search & Filter state for Main Screen
@@ -176,6 +201,7 @@ export default function App() {
         e.key === '/' &&
         !selectedProposalId &&
         !isAdminView &&
+        !isUserPanelView &&
         document.activeElement?.tagName !== 'INPUT' &&
         document.activeElement?.tagName !== 'TEXTAREA'
       ) {
@@ -190,7 +216,7 @@ export default function App() {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [selectedProposalId, isAdminView]);
+  }, [selectedProposalId, isAdminView, isUserPanelView]);
 
   // Boot: Load local cache, test Firestore connection, and sync Firebase Auth
   useEffect(() => {
@@ -219,11 +245,20 @@ export default function App() {
         setFirestoreState(remote.connectionState);
         if (remote.proposals && remote.proposals.length > 0) {
           const hasAnyPoll = remote.proposals.some((p) => p.kind === 'poll');
-          const mergedProposals = hasAnyPoll
+          const remoteList = hasAnyPoll
             ? remote.proposals
             : [INITIAL_ELECTION_POLL, ...remote.proposals];
-          setProposals(mergedProposals);
-          saveProposals(mergedProposals);
+          setProposals((prev) => {
+            const byId = new Map<string, Proposal>();
+            // Preserve any local draft/pending/rejected user proposals not yet in public approved query
+            prev
+              .filter((p) => p.status !== 'approved')
+              .forEach((p) => byId.set(p.id, p));
+            remoteList.forEach((p) => byId.set(p.id, p));
+            const mergedProposals = Array.from(byId.values());
+            saveProposals(mergedProposals);
+            return mergedProposals;
+          });
         }
         if (remoteSettings) {
           const mergedCategories = remoteSettings.categories.includes('Seçim & Siyaset')
@@ -243,6 +278,7 @@ export default function App() {
       if (!fbUser) {
         fetchedAdminArchiveRef.current = false;
         setIsAdminView(false);
+        setIsUserPanelView(false);
         setSupportedAlternatives({});
         setCitizen((prev) => {
           const hasStaleUser = Boolean(
@@ -337,6 +373,45 @@ export default function App() {
         }
       });
 
+      // Oturum açan kullanıcının kendi taslak/onay bekleyen/yayında/reddedilen gönderilerini Firestore'dan çek
+      fetchUserOwnContentFromFirestore(fbUser.uid).then((own) => {
+        if (own.proposals && own.proposals.length > 0) {
+          setProposals((prev) => {
+            const byId = new Map<string, Proposal>();
+            prev.forEach((p) => byId.set(p.id, p));
+            own.proposals!.forEach((p) => byId.set(p.id, p));
+            const mergedList = Array.from(byId.values());
+            saveProposals(mergedList);
+            return mergedList;
+          });
+        }
+        if (own.items && own.items.length > 0) {
+          const normalized = own.items.map((item) =>
+            item.votesByTier
+              ? item
+              : { ...item, votesByTier: distributeInitialVotesByTier(item.votes) }
+          );
+          setItems((prev) => {
+            const byId = new Map<string, ProposalItem>();
+            prev.forEach((it) => byId.set(it.id, it));
+            normalized.forEach((it) => byId.set(it.id, it));
+            const mergedList = Array.from(byId.values());
+            saveItems(mergedList);
+            return mergedList;
+          });
+        }
+        if (own.comments && own.comments.length > 0) {
+          setComments((prev) => {
+            const byId = new Map<string, ItemComment>();
+            prev.forEach((c) => byId.set(c.id, c));
+            own.comments!.forEach((c) => byId.set(c.id, c));
+            const mergedList = Array.from(byId.values());
+            saveComments(mergedList);
+            return mergedList;
+          });
+        }
+      });
+
       if (!isAdminFromDb) {
         fetchedAdminArchiveRef.current = false;
         setIsAdminView(false);
@@ -380,6 +455,50 @@ export default function App() {
     });
   }, [selectedProposalId, citizen.isAdmin, firestoreState]);
 
+  // On-demand User Panel sync: Panelim açıldığında kullanıcının tüm taslak/bekleyen/yayında/arşivli kayıtlarını veritabanından tazele
+  useEffect(() => {
+    const activeUid = auth.currentUser?.uid || citizen.uid;
+    if (!isUserPanelView || !activeUid) return;
+
+    fetchUserOwnContentFromFirestore(activeUid).then((own) => {
+      if (own.proposals && own.proposals.length > 0) {
+        setProposals((prev) => {
+          const byId = new Map<string, Proposal>();
+          prev.forEach((p) => byId.set(p.id, p));
+          own.proposals!.forEach((p) => byId.set(p.id, p));
+          const mergedList = Array.from(byId.values());
+          saveProposals(mergedList);
+          return mergedList;
+        });
+      }
+      if (own.items && own.items.length > 0) {
+        const normalized = own.items.map((item) =>
+          item.votesByTier
+            ? item
+            : { ...item, votesByTier: distributeInitialVotesByTier(item.votes) }
+        );
+        setItems((prev) => {
+          const byId = new Map<string, ProposalItem>();
+          prev.forEach((it) => byId.set(it.id, it));
+          normalized.forEach((it) => byId.set(it.id, it));
+          const mergedList = Array.from(byId.values());
+          saveItems(mergedList);
+          return mergedList;
+        });
+      }
+      if (own.comments && own.comments.length > 0) {
+        setComments((prev) => {
+          const byId = new Map<string, ItemComment>();
+          prev.forEach((c) => byId.set(c.id, c));
+          own.comments!.forEach((c) => byId.set(c.id, c));
+          const mergedList = Array.from(byId.values());
+          saveComments(mergedList);
+          return mergedList;
+        });
+      }
+    });
+  }, [isUserPanelView, citizen.uid]);
+
   // On-demand Admin Archive: Yalnızca yetkili yönetici Yönetim Panelini açtığında onay bekleyen tüm kayıtları oku
   useEffect(() => {
     if (!isAdminView || citizen.isAdmin !== true) return;
@@ -390,11 +509,20 @@ export default function App() {
       setFirestoreState(adminArchive.connectionState);
       if (adminArchive.proposals && adminArchive.proposals.length > 0) {
         const hasAnyPoll = adminArchive.proposals.some((p) => p.kind === 'poll');
-        const mergedAdminProposals = hasAnyPoll
+        const remoteAdminProposals = hasAnyPoll
           ? adminArchive.proposals
           : [INITIAL_ELECTION_POLL, ...adminArchive.proposals];
-        setProposals(mergedAdminProposals);
-        saveProposals(mergedAdminProposals);
+        setProposals((prev) => {
+          const byId = new Map<string, Proposal>();
+          // Henüz veritabanına yazılamamış yerel taslakları kaybetmeden uzak kayıtları birleştir
+          prev
+            .filter((p) => unsyncedProposalIds.includes(p.id))
+            .forEach((p) => byId.set(p.id, p));
+          remoteAdminProposals.forEach((p) => byId.set(p.id, p));
+          const mergedAdminProposals = Array.from(byId.values());
+          saveProposals(mergedAdminProposals);
+          return mergedAdminProposals;
+        });
       }
       if (adminArchive.items && adminArchive.items.length > 0) {
         const normalized = adminArchive.items.map((item) =>
@@ -402,15 +530,23 @@ export default function App() {
             ? item
             : { ...item, votesByTier: distributeInitialVotesByTier(item.votes) }
         );
-        setItems(normalized);
-        saveItems(normalized);
+        setItems((prev) => {
+          const byId = new Map<string, ProposalItem>();
+          prev
+            .filter((it) => unsyncedProposalIds.includes(it.proposalId))
+            .forEach((it) => byId.set(it.id, it));
+          normalized.forEach((it) => byId.set(it.id, it));
+          const mergedItems = Array.from(byId.values());
+          saveItems(mergedItems);
+          return mergedItems;
+        });
       }
       if (adminArchive.comments && adminArchive.comments.length > 0) {
         setComments(adminArchive.comments);
         saveComments(adminArchive.comments);
       }
     });
-  }, [isAdminView, citizen.isAdmin]);
+  }, [isAdminView, citizen.isAdmin, unsyncedProposalIds]);
 
   // Quick theme mode toggle for Header
   const handleToggleTheme = () => {
@@ -557,13 +693,22 @@ export default function App() {
     });
   }, [proposals, searchQuery, selectedCategory, contentKindFilter, sortOption, isAdminView]);
 
-  // Pending count for Admin badge
+  // Pending count for Admin badge (includes archive requests)
   const pendingCount = useMemo(() => {
     const pCount = proposals.filter((p) => p.status === 'pending').length;
+    const archReqCount = proposals.filter(
+      (p) => p.status === 'approved' && p.archiveRequested === true
+    ).length;
     const iCount = items.filter((i) => i.status === 'pending').length;
     const cCount = comments.filter((c) => c.status === 'pending').length;
-    return pCount + iCount + cCount;
+    return pCount + archReqCount + iCount + cCount;
   }, [proposals, items, comments]);
+
+  // Personal draft count for current signed-in user's Panelim badge
+  const userDraftCount = useMemo(() => {
+    if (!citizen.uid) return 0;
+    return proposals.filter((p) => p.authorUid === citizen.uid && p.status === 'draft').length;
+  }, [proposals, citizen.uid]);
 
   // Save profile + AUTOMATICALLY UPGRADE ALL PREVIOUS VOTES TO NEW TIER
   const handleSaveProfile = (newProfile: CitizenProfile, upgradeNote?: string) => {
@@ -648,6 +793,12 @@ export default function App() {
   ): Promise<{ ok: boolean; warning?: string }> => {
     const targetItem = items.find((i) => i.id === itemId);
     if (!targetItem) return { ok: false };
+    const parentProposalForGuard = proposals.find((p) => p.id === targetItem.proposalId);
+    if (parentProposalForGuard && parentProposalForGuard.status !== 'approved') {
+      const msg = 'Bu öneri arşivlendiği (pasif olduğu) veya henüz yayında olmadığı için oylamaya kapalıdır.';
+      showToast(msg);
+      return { ok: false, warning: msg };
+    }
 
     const existingVoteIndex = votes.findIndex((v) => v.itemId === itemId);
     const existingVote = existingVoteIndex >= 0 ? votes[existingVoteIndex] : null;
@@ -821,6 +972,11 @@ export default function App() {
   ): Promise<{ ok: boolean; warning?: string }> => {
     const targetPoll = proposals.find((p) => p.id === proposalId && p.kind === 'poll');
     if (!targetPoll || !targetPoll.pollOptions) return { ok: false };
+    if (targetPoll.status !== 'approved') {
+      const msg = 'Bu anket arşivlendiği (pasif olduğu) veya henüz yayında olmadığı için oylamaya kapalıdır.';
+      showToast(msg);
+      return { ok: false, warning: msg };
+    }
 
     const targetOption = targetPoll.pollOptions.find((o) => o.id === optionId);
     if (!targetOption) return { ok: false };
@@ -1052,8 +1208,8 @@ export default function App() {
     const targetItem = items.find((i) => i.id === itemId);
     const parentProposal = proposals.find((p) => p.id === targetItem?.proposalId);
 
-    // Yönetici katkıları doğrudan yayına alınır; diğer kullanıcılar moderasyon kuyruğuna düşer
-    const initialStatus = isAdmin ? 'approved' : 'pending';
+    // Yönetici dahil hiçbir yeni yorum/alternatif onay olmadan doğrudan yayına alınmaz
+    const initialStatus = 'pending' as const;
     // Standart kullanıcılar için deterministik kimlik (madde başına maks. 1 görüş + 1 alternatif); yöneticiler muaf
     const commentId = isAdmin
       ? `c_${itemId}_${type}_${citizen.uid || 'admin'}_${Date.now()}`
@@ -1083,31 +1239,18 @@ export default function App() {
     setComments(updatedComments);
     saveComments(updatedComments);
 
-    let touchedItemForSync: ProposalItem | undefined;
-    if (initialStatus === 'approved' && targetItem) {
-      const calc = recalculateItemCommentMetrics(items, updatedComments, targetItem.id);
-      setItems(calc.nextItems);
-      saveItems(calc.nextItems);
-      touchedItemForSync = calc.touchedItem;
-    }
-
     if (!isAdmin) {
       recordDailyAction({ actorKey, actionType: 'comment', text });
     }
     const syncRes = await syncCommentToFirestore(newComment);
-    if (touchedItemForSync && isAdmin) {
-      void syncItemToFirestore(touchedItemForSync);
-    }
 
     addSecurityLog(
-      type === 'alternative' ? 'Alternatif Madde Sunuldu (S4)' : 'Yeni Görüş Gönderildi (S3+)',
-      `${citizen.fullName} (Seviye ${citizen.tier}) Madde ${targetItem?.itemNumber} için katkı oluşturdu.`
+      type === 'alternative' ? 'Alternatif Madde Sunuldu' : 'Yeni Görüş Gönderildi',
+      `${citizen.fullName} (Seviye ${citizen.tier}) Madde ${targetItem?.itemNumber} için katkı oluşturdu (onay kuyruğuna alındı).`
     );
 
     const msg =
-      initialStatus === 'pending'
-        ? 'Katkınız yönetici onay kuyruğuna iletildi. İsterseniz günde 1 kez düzenleyebilirsiniz.'
-        : 'Katkınız yayına alındı.';
+      'Katkınız yönetici onay kuyruğuna iletildi. Yönetici onayının ardından yayına alınacaktır.';
     showToast(syncRes.ok ? msg : syncRes.error || msg);
     return { ok: true, message: msg };
   };
@@ -1241,9 +1384,18 @@ export default function App() {
     showToast('Alternatif taslağa desteğiniz kaydedildi.');
   };
 
-  // Submit new Proposal (multi-article) OR Poll (multi-option) via 2-step wizard
-  const handleCreateContent = (data: CreateProposalSubmission) => {
-    const actorKey = citizen.uid || citizen.deviceFingerprint;
+  // Submit new Proposal (multi-article) OR Poll (multi-option) via 2-step wizard (ALWAYS saved to DB as draft first)
+  const handleCreateContent = async (
+    data: CreateProposalSubmission
+  ): Promise<{ ok: boolean; syncedToDb?: boolean; error?: string }> => {
+    const effectiveUid = auth.currentUser?.uid || citizen.uid;
+    if (!effectiveUid) {
+      const msg = 'Taslak oluşturabilmek için üye oturumunuzun aktif olması gerekir.';
+      showToast(msg);
+      return { ok: false, error: msg };
+    }
+
+    const actorKey = effectiveUid || citizen.deviceFingerprint;
     if (!citizen.isAdmin) {
       const rateCheck = checkActionRateLimit({
         actorKey,
@@ -1252,8 +1404,9 @@ export default function App() {
         dailyLimit: appSettings.maxDailyProposalsPerUser,
       });
       if (!rateCheck.allowed) {
-        showToast(rateCheck.reason || 'Günlük yeni içerik ekleme limitinize ulaştınız.');
-        return;
+        const msg = rateCheck.reason || 'Günlük yeni içerik ekleme limitinize ulaştınız.';
+        showToast(msg);
+        return { ok: false, error: msg };
       }
 
       const validationTargetText =
@@ -1268,14 +1421,17 @@ export default function App() {
         blockUrls: appSettings.blockUrlsInComments,
       });
       if (!contentCheck.allowed) {
-        showToast(contentCheck.reason || 'İçerik anti-spam kontrolünden geçemedi.');
-        return;
+        const msg = contentCheck.reason || 'İçerik anti-spam kontrolünden geçemedi.';
+        showToast(msg);
+        return { ok: false, error: msg };
       }
     }
 
     const nowTs = Date.now();
     const todayStr = new Date().toISOString().slice(0, 10);
-    const initialStatus = citizen.isAdmin ? 'approved' : 'pending';
+    // Yönetici dahil tüm yeni öneri ve anketler ÖNCE TASLAK (draft) olarak veritabanına kaydedilir;
+    // kullanıcı Panelim ekranından "Onaya Gönder" dediğinde yönetici onay kuyruğuna düşer.
+    const initialStatus = 'draft' as const;
     const slug = data.title
       .toLowerCase()
       .replace(/ğ/g, 'g')
@@ -1308,7 +1464,7 @@ export default function App() {
         summary: data.summary,
         description: data.description,
         authorName: citizen.fullName,
-        authorUid: citizen.uid,
+        authorUid: effectiveUid,
         authorTier: citizen.tier,
         isAuthorVerified: citizen.tier === 4,
         createdAt: todayStr,
@@ -1327,21 +1483,30 @@ export default function App() {
       if (!citizen.isAdmin) {
         recordDailyAction({ actorKey, actionType: 'proposal', text: data.summary });
       }
-      syncProposalToFirestore(newPoll);
+
+      const syncRes = await syncProposalToFirestore(newPoll);
+      if (syncRes.ok) {
+        setUnsyncedProposalIds((prev) => prev.filter((id) => id !== newPollId));
+      } else {
+        setUnsyncedProposalIds((prev) => (prev.includes(newPollId) ? prev : [...prev, newPollId]));
+      }
 
       addSecurityLog(
-        'Yeni Anket Oluşturuldu',
-        `"${data.title}" (${builtOptions.length} şık) oluşturuldu (${initialStatus}).`
+        'Yeni Anket Taslağı Oluşturuldu',
+        `"${data.title}" (${builtOptions.length} şık) taslak olarak kaydedildi.`
       );
       showToast(
-        initialStatus === 'pending'
-          ? 'Yeni anketiniz yönetici onayına gönderildi.'
-          : 'Yeni anketiniz yayına alındı.'
+        syncRes.ok
+          ? 'Anket taslağınız veritabanına ve Panelim ekranına kaydedildi. Hazır olduğunda "Onaya Gönder" ile yayın onayına iletebilirsiniz.'
+          : `Taslak Panelim'e eklendi ancak veritabanına yazılamadı: ${syncRes.error || 'Güvenlik kurallarını güncelleyip tekrar deneyin.'}`
       );
-      return;
+      setIsAdminView(false);
+      setSelectedProposalId(null);
+      setIsUserPanelView(true);
+      return { ok: true, syncedToDb: syncRes.ok, error: syncRes.error };
     }
 
-    // Standard Proposal with 1..N articles
+    // Standard Proposal with 1..N articles (saved to DB as draft first)
     const newPropId = 'prop-' + nowTs;
     const articles = data.articles && data.articles.length > 0 ? data.articles : [];
     const emptyVotes = { accept: 0, reject: 0, abstain: 0 };
@@ -1355,7 +1520,7 @@ export default function App() {
       status: initialStatus,
       createdAt: todayStr,
       submittedBy: citizen.fullName,
-      submitterUid: citizen.uid,
+      submitterUid: effectiveUid,
       isVerifiedSubmitter: citizen.tier === 4,
       votes: { ...emptyVotes },
       votesByTier: distributeInitialVotesByTier(emptyVotes),
@@ -1372,7 +1537,7 @@ export default function App() {
       summary: data.summary,
       description: data.description,
       authorName: citizen.fullName,
-      authorUid: citizen.uid,
+      authorUid: effectiveUid,
       authorTier: citizen.tier,
       isAuthorVerified: citizen.tier === 4,
       createdAt: todayStr,
@@ -1397,23 +1562,34 @@ export default function App() {
         text: newItems[0]?.content || data.summary,
       });
     }
-    syncProposalToFirestore(newProposal);
-    newItems.forEach((it) => {
-      void syncItemToFirestore(it);
-    });
+
+    const propSyncRes = await syncProposalToFirestore(newProposal);
+    const itemSyncResults = await Promise.all(newItems.map((it) => syncItemToFirestore(it)));
+    const allSynced = propSyncRes.ok && itemSyncResults.every((r) => r.ok);
+    const firstSyncErr = propSyncRes.error || itemSyncResults.find((r) => !r.ok)?.error;
+
+    if (allSynced) {
+      setUnsyncedProposalIds((prev) => prev.filter((id) => id !== newPropId));
+    } else {
+      setUnsyncedProposalIds((prev) => (prev.includes(newPropId) ? prev : [...prev, newPropId]));
+    }
 
     addSecurityLog(
-      'Yeni Öneri Oluşturuldu',
-      `"${data.title}" (${newItems.length} madde) oluşturuldu (${initialStatus}).`
+      'Yeni Öneri Taslağı Oluşturuldu',
+      `"${data.title}" (${newItems.length} madde) taslak olarak kaydedildi.`
     );
     showToast(
-      initialStatus === 'pending'
-        ? 'Yeni öneriniz yönetici onayına gönderildi.'
-        : 'Yeni öneriniz yayına alındı.'
+      allSynced
+        ? 'Öneri taslağınız ve maddeleri veritabanına ve Panelim ekranına kaydedildi. Hazır olduğunda "Onaya Gönder" ile yayın onayına iletebilirsiniz.'
+        : `Taslak Panelim'e eklendi ancak veritabanına yazılamadı: ${firstSyncErr || 'Güvenlik kurallarını güncelleyip tekrar deneyin.'}`
     );
+    setIsAdminView(false);
+    setSelectedProposalId(null);
+    setIsUserPanelView(true);
+    return { ok: true, syncedToDb: allSynced, error: firstSyncErr };
   };
 
-  // Submit new item to existing proposal (with anti-spam daily quota & content validation)
+  // Submit new item to existing proposal (ALWAYS pending moderation, even for admins)
   const handleAddItem = (data: {
     proposalId: string;
     itemNumber: number;
@@ -1447,7 +1623,8 @@ export default function App() {
     }
 
     const emptyVotes = { accept: 0, reject: 0, abstain: 0 };
-    const initialStatus = citizen.isAdmin ? 'approved' : 'pending';
+    // Yönetici dahil hiçbir yeni madde onay kuyruğundan geçmeden doğrudan yayına alınmaz
+    const initialStatus = 'pending' as const;
     const newItem: ProposalItem = {
       id: 'item-' + Date.now(),
       proposalId: data.proposalId,
@@ -1468,26 +1645,16 @@ export default function App() {
     const updated = [newItem, ...items];
     setItems(updated);
     saveItems(updated);
-    recordDailyAction({ actorKey, actionType: 'proposal', text: data.content });
-    syncItemToFirestore(newItem);
-
-    if (initialStatus === 'approved') {
-      const propUpdated = proposals.map((p) =>
-        p.id === data.proposalId ? { ...p, itemsCount: p.itemsCount + 1 } : p
-      );
-      setProposals(propUpdated);
-      saveProposals(propUpdated);
+    if (!citizen.isAdmin) {
+      recordDailyAction({ actorKey, actionType: 'proposal', text: data.content });
     }
+    void syncItemToFirestore(newItem);
 
     addSecurityLog(
-      'Yeni Madde Teklifi (S4)',
-      `Madde ${data.itemNumber} teklifi oluşturuldu (${initialStatus}).`
+      'Yeni Madde Teklifi',
+      `Madde ${data.itemNumber} teklifi yönetici onay kuyruğuna gönderildi.`
     );
-    showToast(
-      initialStatus === 'pending'
-        ? 'Yeni madde teklifiniz yönetici onayına gönderildi.'
-        : 'Yeni madde teklifiniz klasöre eklendi.'
-    );
+    showToast('Yeni madde teklifiniz yönetici onay kuyruğuna gönderildi.');
   };
 
   // Helper: recalculate parent proposal aggregate counters from its approved items
@@ -1548,17 +1715,591 @@ export default function App() {
     return { nextItems, touchedItem };
   };
 
+  // Shared helper: look up author's verified email and queue rejection notice if verified
+  const notifyAuthorOnRejection = async (params: {
+    authorUid?: string;
+    authorName: string;
+    contentType: 'proposal' | 'poll' | 'item' | 'comment' | 'alternative';
+    contentId: string;
+    contentTitle: string;
+    reason: string;
+  }): Promise<RejectionEmailResult> => {
+    const cleanReason =
+      params.reason.trim() || 'Topluluk yayın ve moderasyon ilkelerine uygun bulunmadı.';
+
+    if (!params.authorUid) {
+      return {
+        ok: true,
+        contentType: params.contentType,
+        contentTitle: params.contentTitle,
+        authorName: params.authorName,
+        reason: cleanReason,
+        emailVerified: false,
+        queuedToMailCollection: false,
+      };
+    }
+
+    const authorProfile = await loadUserProfileFromFirestore(params.authorUid);
+    const verifiedEmail =
+      authorProfile?.email &&
+      authorProfile.email.includes('@') &&
+      authorProfile.emailVerified === true
+        ? authorProfile.email.trim()
+        : undefined;
+
+    if (!verifiedEmail) {
+      return {
+        ok: true,
+        contentType: params.contentType,
+        contentTitle: params.contentTitle,
+        authorName: params.authorName,
+        reason: cleanReason,
+        email: authorProfile?.email || undefined,
+        emailVerified: false,
+        queuedToMailCollection: false,
+      };
+    }
+
+    const mailRes = await queueRejectionEmailInFirestore({
+      toEmail: verifiedEmail,
+      authorUid: params.authorUid,
+      authorName: params.authorName,
+      contentType: params.contentType,
+      contentId: params.contentId,
+      contentTitle: params.contentTitle,
+      reason: cleanReason,
+    });
+
+    addSecurityLog(
+      'Red Gerekçesi E-posta Bildirimi',
+      `${params.authorName} (${verifiedEmail}) için red gerekçesi e-posta kuyruğuna işlendi.`
+    );
+
+    return {
+      ok: true,
+      contentType: params.contentType,
+      contentTitle: params.contentTitle,
+      authorName: params.authorName,
+      reason: cleanReason,
+      email: verifiedEmail,
+      emailVerified: true,
+      queuedToMailCollection: mailRes.queued,
+      mailtoUrl: mailRes.mailtoUrl,
+      error: mailRes.error,
+    };
+  };
+
   // Moderation & Full Admin CRUD Handlers
   const handleApproveProposal = async (id: string) => {
     const target = proposals.find((p) => p.id === id);
     if (!target) return;
-    await handleUpdateProposal({ ...target, status: 'approved' });
+
+    // Onaylanan önerinin bekleyen veya taslak çocuk maddelerini de birlikte yayına al
+    let updatedItemsCount = target.itemsCount;
+    if (target.kind !== 'poll') {
+      const childPendingItems = items.filter(
+        (it) => it.proposalId === id && (it.status === 'pending' || it.status === 'draft')
+      );
+      if (childPendingItems.length > 0) {
+        const nextItems = items.map((it) =>
+          it.proposalId === id && (it.status === 'pending' || it.status === 'draft')
+            ? {
+                ...it,
+                status: 'approved' as const,
+                rejectionReason: undefined,
+                rejectedAt: undefined,
+              }
+            : it
+        );
+        setItems(nextItems);
+        saveItems(nextItems);
+        childPendingItems.forEach((it) => {
+          void syncItemToFirestore({
+            ...it,
+            status: 'approved',
+            rejectionReason: undefined,
+            rejectedAt: undefined,
+          });
+        });
+        updatedItemsCount = nextItems.filter(
+          (it) => it.proposalId === id && it.status === 'approved'
+        ).length;
+      }
+    }
+
+    await handleUpdateProposal({
+      ...target,
+      itemsCount: updatedItemsCount,
+      status: 'approved',
+      rejectionReason: undefined,
+      rejectedAt: undefined,
+      archiveRequested: false,
+      archiveRequestReason: undefined,
+      archiveRequestedAt: undefined,
+      archivedAt: undefined,
+    });
   };
 
-  const handleRejectProposal = async (id: string) => {
+  // Admin approves archiving (deactivating) a live proposal or poll
+  const handleApproveArchiveRequest = async (
+    id: string
+  ): Promise<{ ok: boolean; error?: string }> => {
     const target = proposals.find((p) => p.id === id);
-    if (!target) return;
-    await handleUpdateProposal({ ...target, status: 'rejected' });
+    if (!target) return { ok: false, error: 'İçerik bulunamadı.' };
+
+    const archivedProposal: Proposal = {
+      ...target,
+      status: 'archived',
+      archiveRequested: false,
+      archivedAt: new Date().toISOString(),
+    };
+    const nextProposals = proposals.map((p) => (p.id === id ? archivedProposal : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+    if (selectedProposalId === id) {
+      setSelectedProposalId(null);
+    }
+
+    // If this archived item was pinned as the home spotlight, revert spotlight to auto
+    if (appSettings.featuredProposalId === id) {
+      const nextSettings: AppSettings = {
+        ...appSettings,
+        featuredProposalId: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      setAppSettings(nextSettings);
+      saveStoredAppSettings(nextSettings);
+      void saveAppSettingsToFirestore(nextSettings);
+    }
+
+    const res = await syncProposalToFirestore(archivedProposal);
+    addSecurityLog(
+      'İçerik Arşive (Pasife) Alındı',
+      `"${target.title}" yönetici onayı ile arşive (pasif duruma) alındı.`
+    );
+    showToast(
+      res.ok
+        ? `"${target.title}" arşive (pasif duruma) alındı ve aktif listeden kaldırıldı.`
+        : res.error || 'Arşivleme kaydedilemedi.'
+    );
+    return res;
+  };
+
+  // Admin dismisses an author's archive request (content stays live)
+  const handleDismissArchiveRequest = async (
+    id: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = proposals.find((p) => p.id === id);
+    if (!target) return { ok: false, error: 'İçerik bulunamadı.' };
+
+    const keptLive: Proposal = {
+      ...target,
+      archiveRequested: false,
+      archiveRequestReason: undefined,
+      archiveRequestedAt: undefined,
+    };
+    const nextProposals = proposals.map((p) => (p.id === id ? keptLive : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+
+    const res = await syncProposalToFirestore(keptLive);
+    addSecurityLog(
+      'Arşiv Talebi Reddedildi',
+      `"${target.title}" için arşive alma talebi reddedildi; içerik yayında kalmaya devam ediyor.`
+    );
+    showToast(
+      res.ok
+        ? 'Arşive alma talebi reddedildi; içerik yayında kalmaya devam ediyor.'
+        : res.error || 'İşlem kaydedilemedi.'
+    );
+    return res;
+  };
+
+  // ================= USER PERSONAL PANEL (PANELİM) HANDLERS =================
+  // Strictly enforces author ownership & NEVER allows self-approval to 'approved'
+  const handleUserUpdateOwnProposal = async (
+    updated: Proposal
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const existing = proposals.find((p) => p.id === updated.id);
+    if (!existing || !citizen.uid || existing.authorUid !== citizen.uid) {
+      return { ok: false, error: 'Yalnızca kendi taslaklarınızı düzenleyebilirsiniz.' };
+    }
+    if (existing.status !== 'draft' && existing.status !== 'rejected') {
+      return { ok: false, error: 'Yalnızca taslak veya reddedilen gönderiler düzenlenebilir.' };
+    }
+    const safeUpdated: Proposal = {
+      ...updated,
+      authorUid: existing.authorUid,
+      status: existing.status === 'rejected' ? 'draft' : existing.status,
+      itemsCount:
+        updated.kind === 'poll'
+          ? updated.pollOptions?.length || 0
+          : items.filter((i) => i.proposalId === updated.id).length,
+    };
+    const nextProposals = proposals.map((p) => (p.id === safeUpdated.id ? safeUpdated : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+    const res = await syncProposalToFirestore(safeUpdated);
+    if (res.ok) {
+      showToast('Taslağınız güncellendi.');
+    } else {
+      showToast(res.error || 'Taslak yerel olarak güncellendi ancak sisteme yazılamadı.');
+    }
+    return res;
+  };
+
+  const handleUserSubmitProposalForApproval = async (
+    proposalId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = proposals.find((p) => p.id === proposalId);
+    if (!target || !citizen.uid || target.authorUid !== citizen.uid) {
+      return { ok: false, error: 'Yalnızca kendi gönderilerinizi onaya iletebilirsiniz.' };
+    }
+    if (target.status !== 'draft' && target.status !== 'rejected') {
+      return { ok: false, error: 'Bu gönderi zaten onay sürecinde veya yayında.' };
+    }
+
+    if (target.kind === 'poll') {
+      if (!target.pollOptions || target.pollOptions.length < 2) {
+        showToast('Anketi onaya göndermeden önce en az 2 şık bulunmalıdır.');
+        return { ok: false, error: 'En az 2 şık gereklidir.' };
+      }
+    } else {
+      const childItems = items.filter((i) => i.proposalId === proposalId);
+      if (childItems.length === 0) {
+        showToast('Öneriyi onaya göndermeden önce en az 1 madde eklemelisiniz.');
+        return { ok: false, error: 'En az 1 madde gereklidir.' };
+      }
+    }
+
+    const submittedProposal: Proposal = {
+      ...target,
+      status: 'pending',
+      rejectionReason: undefined,
+      rejectedAt: undefined,
+    };
+    const nextProposals = proposals.map((p) => (p.id === proposalId ? submittedProposal : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+
+    const touchedItems: ProposalItem[] = [];
+    if (target.kind !== 'poll') {
+      const nextItems = items.map((it) => {
+        if (it.proposalId === proposalId && (it.status === 'draft' || it.status === 'rejected')) {
+          const updatedIt: ProposalItem = {
+            ...it,
+            status: 'pending',
+            rejectionReason: undefined,
+            rejectedAt: undefined,
+          };
+          touchedItems.push(updatedIt);
+          return updatedIt;
+        }
+        return it;
+      });
+      setItems(nextItems);
+      saveItems(nextItems);
+    }
+
+    const res = await syncProposalToFirestore(submittedProposal);
+    touchedItems.forEach((it) => {
+      void syncItemToFirestore(it);
+    });
+
+    addSecurityLog(
+      'Gönderi Onaya Sunuldu',
+      `${citizen.fullName} "${target.title}" taslağını yönetici onay kuyruğuna gönderdi.`
+    );
+    showToast(
+      res.ok
+        ? 'Gönderiniz yönetici onay kuyruğuna iletildi. Onaylandıktan sonra yayına alınacaktır.'
+        : res.error || 'Gönderi onaya iletildi.'
+    );
+    return res;
+  };
+
+  const handleUserWithdrawProposalToDraft = async (
+    proposalId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = proposals.find((p) => p.id === proposalId);
+    if (!target || !citizen.uid || target.authorUid !== citizen.uid || target.status !== 'pending') {
+      return { ok: false, error: 'Yalnızca onay bekleyen kendi gönderilerinizi geri çekebilirsiniz.' };
+    }
+    const draftProposal: Proposal = { ...target, status: 'draft' };
+    const nextProposals = proposals.map((p) => (p.id === proposalId ? draftProposal : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+
+    const touchedItems: ProposalItem[] = [];
+    if (target.kind !== 'poll') {
+      const nextItems = items.map((it) => {
+        if (it.proposalId === proposalId && it.status === 'pending') {
+          const updatedIt: ProposalItem = { ...it, status: 'draft' };
+          touchedItems.push(updatedIt);
+          return updatedIt;
+        }
+        return it;
+      });
+      setItems(nextItems);
+      saveItems(nextItems);
+    }
+
+    const res = await syncProposalToFirestore(draftProposal);
+    touchedItems.forEach((it) => {
+      void syncItemToFirestore(it);
+    });
+    showToast('Gönderiniz taslak durumuna geri çekildi; düzenleyip tekrar onaya gönderebilirsiniz.');
+    return res;
+  };
+
+  const handleUserDeleteOwnProposal = async (
+    proposalId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = proposals.find((p) => p.id === proposalId);
+    if (!target || !citizen.uid || target.authorUid !== citizen.uid) {
+      return { ok: false, error: 'Yalnızca kendi taslaklarınızı silebilirsiniz.' };
+    }
+    if (target.status !== 'draft' && target.status !== 'rejected') {
+      return { ok: false, error: 'Yayındaki veya onay bekleyen gönderiler doğrudan silinemez.' };
+    }
+    const childItemIds = items.filter((i) => i.proposalId === proposalId).map((i) => i.id);
+    const nextProposals = proposals.filter((p) => p.id !== proposalId);
+    const nextItems = items.filter((i) => i.proposalId !== proposalId);
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+    setItems(nextItems);
+    saveItems(nextItems);
+    const res = await deleteProposalFromFirestore(proposalId, childItemIds, []);
+    setUnsyncedProposalIds((prev) => prev.filter((id) => id !== proposalId));
+    showToast(res.ok ? 'Taslağınız silindi.' : res.error || 'Taslak kaldırıldı.');
+    return res;
+  };
+
+  // Author requests archiving (deactivating) their own live proposal or poll (Admin approval required!)
+  const handleUserRequestArchiveProposal = async (
+    proposalId: string,
+    reason: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = proposals.find((p) => p.id === proposalId);
+    const effectiveUid = auth.currentUser?.uid || citizen.uid;
+    if (!target || !effectiveUid || target.authorUid !== effectiveUid) {
+      return { ok: false, error: 'Yalnızca kendi gönderileriniz için arşiv talebi oluşturabilirsiniz.' };
+    }
+    if (target.status !== 'approved') {
+      return { ok: false, error: 'Yalnızca yayındaki gönderiler için arşive alma talebi oluşturulabilir.' };
+    }
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5) {
+      return { ok: false, error: 'Lütfen en az 5 karakterlik bir gerekçe yazın.' };
+    }
+    const requestedAt = new Date().toISOString();
+    const updatedProposal: Proposal = {
+      ...target,
+      archiveRequested: true,
+      archiveRequestReason: cleanReason,
+      archiveRequestedAt: requestedAt,
+    };
+    const nextProposals = proposals.map((p) => (p.id === proposalId ? updatedProposal : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+
+    const res = await syncProposalArchiveRequestToFirestore(proposalId, {
+      archiveRequested: true,
+      archiveRequestReason: cleanReason,
+      archiveRequestedAt: requestedAt,
+    });
+    addSecurityLog(
+      'Arşive Alma Talebi Gönderildi',
+      `${citizen.fullName} "${target.title}" için arşive (pasife) alma talebi oluşturdu.`
+    );
+    showToast(
+      res.ok
+        ? 'Arşive alma talebiniz yönetici onay kuyruğuna iletildi. Yönetici onayladığında pasif duruma alınacaktır.'
+        : res.error || 'Arşiv talebi sisteme yazılamadı.'
+    );
+    return res;
+  };
+
+  const handleUserCancelArchiveRequest = async (
+    proposalId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = proposals.find((p) => p.id === proposalId);
+    const effectiveUid = auth.currentUser?.uid || citizen.uid;
+    if (!target || !effectiveUid || target.authorUid !== effectiveUid || target.status !== 'approved') {
+      return { ok: false, error: 'Yalnızca kendi arşiv talebinizi iptal edebilirsiniz.' };
+    }
+    const updatedProposal: Proposal = {
+      ...target,
+      archiveRequested: false,
+      archiveRequestReason: undefined,
+      archiveRequestedAt: undefined,
+    };
+    const nextProposals = proposals.map((p) => (p.id === proposalId ? updatedProposal : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+
+    const res = await syncProposalArchiveRequestToFirestore(proposalId, {
+      archiveRequested: false,
+      archiveRequestReason: '',
+      archiveRequestedAt: '',
+    });
+    showToast(res.ok ? 'Arşive alma talebiniz iptal edildi.' : res.error || 'Talep iptal edilemedi.');
+    return res;
+  };
+
+  const handleRetrySyncProposal = async (
+    proposalId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = proposals.find((p) => p.id === proposalId);
+    if (!target) return { ok: false, error: 'Taslak bulunamadı.' };
+    const propRes = await syncProposalToFirestore(target);
+    const childItems = items.filter((i) => i.proposalId === proposalId);
+    const itemResults = await Promise.all(childItems.map((it) => syncItemToFirestore(it)));
+    const allOk = propRes.ok && itemResults.every((r) => r.ok);
+    if (allOk) {
+      setUnsyncedProposalIds((prev) => prev.filter((id) => id !== proposalId));
+      showToast('Taslağınız başarıyla veritabanına kaydedildi.');
+      return { ok: true };
+    }
+    const err = propRes.error || itemResults.find((r) => !r.ok)?.error;
+    showToast(err || 'Veritabanına kaydedilemedi; güvenlik kurallarının güncel olduğundan emin olun.');
+    return { ok: false, error: err };
+  };
+
+  const handleUserAddOwnDraftItem = async (data: {
+    proposalId: string;
+    itemNumber: number;
+    title: string;
+    content: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const parent = proposals.find((p) => p.id === data.proposalId);
+    if (!parent || !citizen.uid || parent.authorUid !== citizen.uid) {
+      return { ok: false, error: 'Yalnızca kendi taslak önerinize madde ekleyebilirsiniz.' };
+    }
+    const emptyVotes = { accept: 0, reject: 0, abstain: 0 };
+    const newItem: ProposalItem = {
+      id: 'item-' + Date.now(),
+      proposalId: data.proposalId,
+      itemNumber: data.itemNumber,
+      title: data.title,
+      content: data.content,
+      status: 'draft',
+      createdAt: new Date().toISOString().slice(0, 10),
+      submittedBy: citizen.fullName,
+      submitterUid: citizen.uid,
+      isVerifiedSubmitter: citizen.tier === 4,
+      votes: emptyVotes,
+      votesByTier: distributeInitialVotesByTier(emptyVotes),
+      commentsCount: 0,
+      alternativesCount: 0,
+    };
+    const nextItems = [...items, newItem];
+    setItems(nextItems);
+    saveItems(nextItems);
+
+    const updatedParent: Proposal = {
+      ...parent,
+      itemsCount: nextItems.filter((i) => i.proposalId === data.proposalId).length,
+    };
+    const nextProposals = proposals.map((p) => (p.id === data.proposalId ? updatedParent : p));
+    setProposals(nextProposals);
+    saveProposals(nextProposals);
+
+    const res = await syncItemToFirestore(newItem);
+    void syncProposalToFirestore(updatedParent);
+    showToast(res.ok ? `Madde ${newItem.itemNumber} taslağa eklendi.` : res.error || 'Madde eklendi.');
+    return res;
+  };
+
+  const handleUserUpdateOwnItem = async (
+    updatedItem: ProposalItem
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const existing = items.find((i) => i.id === updatedItem.id);
+    if (!existing || !citizen.uid || existing.submitterUid !== citizen.uid) {
+      return { ok: false, error: 'Yalnızca kendi taslak maddelerinizi düzenleyebilirsiniz.' };
+    }
+    const safeItem: ProposalItem = {
+      ...updatedItem,
+      submitterUid: existing.submitterUid,
+      proposalId: existing.proposalId,
+      status: existing.status === 'rejected' ? 'draft' : existing.status,
+    };
+    const nextItems = items.map((i) => (i.id === safeItem.id ? safeItem : i));
+    setItems(nextItems);
+    saveItems(nextItems);
+    const res = await syncItemToFirestore(safeItem);
+    showToast(res.ok ? `Madde ${safeItem.itemNumber} güncellendi.` : res.error || 'Madde güncellendi.');
+    return res;
+  };
+
+  const handleUserDeleteOwnItem = async (
+    itemId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const target = items.find((i) => i.id === itemId);
+    if (!target || !citizen.uid || target.submitterUid !== citizen.uid) {
+      return { ok: false, error: 'Yalnızca kendi taslak maddelerinizi silebilirsiniz.' };
+    }
+    if (target.status !== 'draft' && target.status !== 'rejected') {
+      return { ok: false, error: 'Yayındaki veya onay bekleyen maddeler silinemez.' };
+    }
+    const nextItems = items.filter((i) => i.id !== itemId);
+    setItems(nextItems);
+    saveItems(nextItems);
+    const parent = proposals.find((p) => p.id === target.proposalId);
+    if (parent) {
+      const updatedParent: Proposal = {
+        ...parent,
+        itemsCount: nextItems.filter((i) => i.proposalId === parent.id).length,
+      };
+      const nextProposals = proposals.map((p) => (p.id === parent.id ? updatedParent : p));
+      setProposals(nextProposals);
+      saveProposals(nextProposals);
+      void syncProposalToFirestore(updatedParent);
+    }
+    const res = await deleteItemFromFirestore(itemId, []);
+    showToast(res.ok ? 'Taslak madde silindi.' : res.error || 'Madde silindi.');
+    return res;
+  };
+
+  const handleRejectProposal = async (
+    id: string,
+    reason: string
+  ): Promise<RejectionEmailResult> => {
+    const target = proposals.find((p) => p.id === id);
+    const cleanReason =
+      reason.trim() || 'Topluluk yayın ve moderasyon ilkelerine uygun bulunmadı.';
+    if (!target) {
+      return {
+        ok: false,
+        contentType: 'proposal',
+        contentTitle: '',
+        authorName: '',
+        reason: cleanReason,
+        emailVerified: false,
+        queuedToMailCollection: false,
+        error: 'İçerik bulunamadı.',
+      };
+    }
+    await handleUpdateProposal({
+      ...target,
+      status: 'rejected',
+      rejectionReason: cleanReason,
+      rejectedAt: new Date().toISOString(),
+    });
+    const emailRes = await notifyAuthorOnRejection({
+      authorUid: target.authorUid,
+      authorName: target.authorName,
+      contentType: target.kind === 'poll' ? 'poll' : 'proposal',
+      contentId: target.id,
+      contentTitle: target.title,
+      reason: cleanReason,
+    });
+    showToast(
+      emailRes.emailVerified
+        ? `İçerik reddedildi; gerekçe ${emailRes.email} adresine bildirim kuyruğuna eklendi.`
+        : 'İçerik reddedildi ve gerekçe kaydedildi.'
+    );
+    return emailRes;
   };
 
   const handleUpdateProposal = async (
@@ -1677,13 +2418,53 @@ export default function App() {
   const handleApproveItem = async (id: string) => {
     const target = items.find((i) => i.id === id);
     if (!target) return;
-    await handleUpdateItem({ ...target, status: 'approved' });
+    await handleUpdateItem({
+      ...target,
+      status: 'approved',
+      rejectionReason: undefined,
+      rejectedAt: undefined,
+    });
   };
 
-  const handleRejectItem = async (id: string) => {
+  const handleRejectItem = async (
+    id: string,
+    reason: string
+  ): Promise<RejectionEmailResult> => {
     const target = items.find((i) => i.id === id);
-    if (!target) return;
-    await handleUpdateItem({ ...target, status: 'rejected' });
+    const cleanReason =
+      reason.trim() || 'Topluluk yayın ve moderasyon ilkelerine uygun bulunmadı.';
+    if (!target) {
+      return {
+        ok: false,
+        contentType: 'item',
+        contentTitle: '',
+        authorName: '',
+        reason: cleanReason,
+        emailVerified: false,
+        queuedToMailCollection: false,
+        error: 'Madde bulunamadı.',
+      };
+    }
+    await handleUpdateItem({
+      ...target,
+      status: 'rejected',
+      rejectionReason: cleanReason,
+      rejectedAt: new Date().toISOString(),
+    });
+    const emailRes = await notifyAuthorOnRejection({
+      authorUid: target.submitterUid,
+      authorName: target.submittedBy,
+      contentType: 'item',
+      contentId: target.id,
+      contentTitle: `Madde ${target.itemNumber}: ${target.title}`,
+      reason: cleanReason,
+    });
+    showToast(
+      emailRes.emailVerified
+        ? `Madde reddedildi; gerekçe ${emailRes.email} adresine bildirim kuyruğuna eklendi.`
+        : 'Madde reddedildi ve gerekçe kaydedildi.'
+    );
+    return emailRes;
   };
 
   const handleUpdateItem = async (
@@ -1785,13 +2566,53 @@ export default function App() {
   const handleApproveComment = async (id: string) => {
     const target = comments.find((c) => c.id === id);
     if (!target) return;
-    await handleUpdateComment({ ...target, status: 'approved' });
+    await handleUpdateComment({
+      ...target,
+      status: 'approved',
+      rejectionReason: undefined,
+      rejectedAt: undefined,
+    });
   };
 
-  const handleRejectComment = async (id: string) => {
+  const handleRejectComment = async (
+    id: string,
+    reason: string
+  ): Promise<RejectionEmailResult> => {
     const target = comments.find((c) => c.id === id);
-    if (!target) return;
-    await handleUpdateComment({ ...target, status: 'rejected' });
+    const cleanReason =
+      reason.trim() || 'Topluluk yayın ve moderasyon ilkelerine uygun bulunmadı.';
+    if (!target) {
+      return {
+        ok: false,
+        contentType: 'comment',
+        contentTitle: '',
+        authorName: '',
+        reason: cleanReason,
+        emailVerified: false,
+        queuedToMailCollection: false,
+        error: 'Katkı bulunamadı.',
+      };
+    }
+    await handleUpdateComment({
+      ...target,
+      status: 'rejected',
+      rejectionReason: cleanReason,
+      rejectedAt: new Date().toISOString(),
+    });
+    const emailRes = await notifyAuthorOnRejection({
+      authorUid: target.authorUid,
+      authorName: target.authorName,
+      contentType: target.type === 'alternative' ? 'alternative' : 'comment',
+      contentId: target.id,
+      contentTitle: `${target.proposalTitle} · Madde ${target.itemNumber}`,
+      reason: cleanReason,
+    });
+    showToast(
+      emailRes.emailVerified
+        ? `Katkı reddedildi; gerekçe ${emailRes.email} adresine bildirim kuyruğuna eklendi.`
+        : 'Katkı reddedildi ve gerekçe kaydedildi.'
+    );
+    return emailRes;
   };
 
   const handleUpdateComment = async (
@@ -1898,16 +2719,12 @@ export default function App() {
         activeTheme={activeTheme}
         onToggleTheme={handleToggleTheme}
         onOpenVerification={openVerificationModal}
-        onOpenCreateProposal={() => {
-          if (citizen.tier < appSettings.minTierToPropose) {
-            openVerificationModal();
-          } else {
-            setIsCreateProposalOpen(true);
-          }
-        }}
+        onOpenCreateProposal={() => openCreateContentModal()}
         onSignOut={handleSignOut}
         pendingCount={pendingCount}
+        userDraftCount={userDraftCount}
         isAdminView={isAdminView && citizen.isAdmin === true}
+        isUserPanelView={isUserPanelView && Boolean(citizen.uid || citizen.tier >= 2)}
         isDetailView={Boolean(currentSelectedProposal)}
         onToggleAdminView={() => {
           if (citizen.isAdmin !== true) {
@@ -1915,11 +2732,24 @@ export default function App() {
             showToast('Yönetim paneline erişim yetkiniz bulunmuyor.');
             return;
           }
+          setIsUserPanelView(false);
+          setSelectedProposalId(null);
           setIsAdminView((prev) => !prev);
+        }}
+        onToggleUserPanel={() => {
+          if (!citizen.uid && citizen.tier < 2) {
+            openVerificationModal({ step: 2, authMode: 'login' });
+            showToast('Panelim ekranına erişmek için üye girişi yapmanız gerekir.');
+            return;
+          }
+          setIsAdminView(false);
+          setSelectedProposalId(null);
+          setIsUserPanelView((prev) => !prev);
         }}
         onGoHome={() => {
           setSelectedProposalId(null);
           setIsAdminView(false);
+          setIsUserPanelView(false);
         }}
       />
 
@@ -1936,6 +2766,8 @@ export default function App() {
             onSaveAppSettings={handleSaveAppSettings}
             onApproveProposal={handleApproveProposal}
             onRejectProposal={handleRejectProposal}
+            onApproveArchiveRequest={handleApproveArchiveRequest}
+            onDismissArchiveRequest={handleDismissArchiveRequest}
             onUpdateProposal={handleUpdateProposal}
             onDeleteProposal={handleDeleteProposal}
             onApproveItem={handleApproveItem}
@@ -1947,10 +2779,44 @@ export default function App() {
             onRejectComment={handleRejectComment}
             onUpdateComment={handleUpdateComment}
             onDeleteComment={handleDeleteComment}
-            onOpenCreateProposal={() => setIsCreateProposalOpen(true)}
+            onOpenCreateProposal={() => openCreateContentModal()}
             onOpenThemeModal={() => setIsThemeModalOpen(true)}
             onSelectProposal={(propId) => setSelectedProposalId(propId)}
             onClose={() => setIsAdminView(false)}
+          />
+        ) : isUserPanelView && Boolean(citizen.uid || citizen.tier >= 2) ? (
+          <UserPanel
+            citizen={citizen}
+            proposals={proposals}
+            items={items}
+            comments={comments}
+            appSettings={appSettings}
+            unsyncedProposalIds={unsyncedProposalIds}
+            onBackHome={() => setIsUserPanelView(false)}
+            onOpenAdminPanel={
+              citizen.isAdmin === true
+                ? () => {
+                    setIsUserPanelView(false);
+                    setIsAdminView(true);
+                  }
+                : undefined
+            }
+            onOpenCreateContent={(kind) => openCreateContentModal(kind)}
+            onSelectProposal={(propId) => {
+              setIsUserPanelView(false);
+              setSelectedProposalId(propId);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onUpdateOwnProposal={handleUserUpdateOwnProposal}
+            onSubmitProposalForApproval={handleUserSubmitProposalForApproval}
+            onWithdrawProposalToDraft={handleUserWithdrawProposalToDraft}
+            onRequestArchiveProposal={handleUserRequestArchiveProposal}
+            onCancelArchiveRequest={handleUserCancelArchiveRequest}
+            onRetrySyncProposal={handleRetrySyncProposal}
+            onDeleteOwnProposal={handleUserDeleteOwnProposal}
+            onAddOwnDraftItem={handleUserAddOwnDraftItem}
+            onUpdateOwnItem={handleUserUpdateOwnItem}
+            onDeleteOwnItem={handleUserDeleteOwnItem}
           />
         ) : currentSelectedProposal ? (
           currentSelectedProposal.kind === 'poll' ? (
@@ -2040,24 +2906,23 @@ export default function App() {
                       {appSettings.heroDescription}
                     </p>
 
-                    {/* Desktop CTAs (on mobile folders are immediately visible below) */}
+                    {/* Desktop CTAs: Direct Step-2 creation shortcuts for Poll & Proposal */}
                     <div className="hidden md:flex flex-wrap items-center gap-3 pt-1">
-                      <a
-                        href="#klasorler"
-                        className="px-5 h-10 rounded-xl text-sm font-semibold bg-[#166B45] hover:bg-[#1B7F52] text-[#F7F7F4] border border-[#5CC08D]/35 inline-flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <FolderOpen className="w-4 h-4 shrink-0" />
-                        <span>Klasörleri Aç</span>
-                      </a>
                       <button
                         type="button"
-                        onClick={() => openVerificationModal()}
+                        onClick={() => openCreateContentModal('poll')}
+                        className="px-5 h-10 rounded-xl text-sm font-semibold bg-[#166B45] hover:bg-[#1B7F52] text-[#F7F7F4] border border-[#5CC08D]/35 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <BarChart3 className="w-4 h-4 shrink-0" />
+                        <span>Anket Ekle</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openCreateContentModal('proposal')}
                         className="px-5 h-10 rounded-xl text-sm font-semibold bg-white/10 hover:bg-white/15 text-[#F7F7F4] border border-white/15 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                       >
-                        <ShieldCheck className="w-4 h-4 text-[#8FDDB4] shrink-0" />
-                        <span>
-                          {citizen.tier < 4 ? 'Doğrulamayı Yükselt' : 'Doğrulama Durumu'}
-                        </span>
+                        <FolderOpen className="w-4 h-4 text-[#8FDDB4] shrink-0" />
+                        <span>Öneri Ekle</span>
                       </button>
                     </div>
                   </div>
@@ -2730,10 +3595,7 @@ export default function App() {
                 <li>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (citizen.tier < 4) setIsVerificationOpen(true);
-                      else setIsCreateProposalOpen(true);
-                    }}
+                    onClick={() => openCreateContentModal('proposal')}
                     className="hover:text-[var(--color-accent-text)] hover:underline underline-offset-4 cursor-pointer"
                   >
                     Yeni Öneri Klasörü
@@ -2833,12 +3695,21 @@ export default function App() {
 
       <CreateProposalModal
         isOpen={isCreateProposalOpen}
-        onClose={() => setIsCreateProposalOpen(false)}
+        onClose={() => {
+          setIsCreateProposalOpen(false);
+          setCreateModalInitialKind(null);
+        }}
         citizen={citizen}
         categories={appSettings.categories}
         defaultTags={appSettings.defaultTags}
         minTierToPropose={appSettings.minTierToPropose}
-        onOpenVerification={() => setIsVerificationOpen(true)}
+        initialKind={createModalInitialKind}
+        onOpenVerification={() =>
+          openVerificationModal({
+            step: appSettings.minTierToPropose,
+            authMode: 'register',
+          })
+        }
         onSubmitContent={handleCreateContent}
       />
 
@@ -2851,7 +3722,13 @@ export default function App() {
           }}
           proposal={proposals.find((p) => p.id === addItemProposalId) || proposals[0]}
           citizen={citizen}
-          onOpenVerification={() => setIsVerificationOpen(true)}
+          minTierToPropose={appSettings.minTierToPropose}
+          onOpenVerification={() =>
+            openVerificationModal({
+              step: appSettings.minTierToPropose,
+              authMode: 'register',
+            })
+          }
           onAddItem={handleAddItem}
         />
       )}

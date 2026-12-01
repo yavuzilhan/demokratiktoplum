@@ -25,7 +25,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   featuredProposalId: 'poll-genel-secim-2026',
   tier2MaxAccountsPerDevice: 3,
   minTierToComment: 3,
-  minTierToPropose: 4,
+  minTierToPropose: 2,
   requireAdminModeration: true,
   maxVoteChangesPerDay: 1,
   maxCommentEditsPerDay: 1,

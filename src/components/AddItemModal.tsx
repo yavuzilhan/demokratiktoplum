@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { X, PlusCircle, FileCheck2, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { Proposal, CitizenProfile } from '../types';
+import { Proposal, CitizenProfile, VerificationTier } from '../types';
 
 interface AddItemModalProps {
   isOpen: boolean;
   onClose: () => void;
   proposal: Proposal;
   citizen: CitizenProfile;
+  minTierToPropose?: VerificationTier;
   onOpenVerification: () => void;
   onAddItem: (data: {
     proposalId: string;
@@ -21,6 +22,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   onClose,
   proposal,
   citizen,
+  minTierToPropose = 2,
   onOpenVerification,
   onAddItem,
 }) => {
@@ -31,11 +33,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isTier4 = citizen.tier === 4;
+  const isAllowedTier = citizen.isAdmin === true || citizen.tier >= minTierToPropose;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isTier4) {
+    if (!isAllowedTier) {
       onOpenVerification();
       return;
     }
@@ -91,7 +93,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         </div>
 
         <div className="p-4 sm:p-6 pb-safe overflow-y-auto flex-1">
-          {!isTier4 ? (
+          {!isAllowedTier ? (
             <div
               className="p-5 rounded-xl text-center space-y-3 border"
               style={{
@@ -102,10 +104,12 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             >
               <ShieldAlert className="w-7 h-7 mx-auto" />
               <h4 className="font-heading font-semibold text-sm">
-                Seviye 4 Doğrulaması Gerekli
+                Seviye {minTierToPropose} Doğrulaması Gerekli
               </h4>
               <p className="text-xs opacity-90">
-                Bir klasöre yeni madde önermek için E-posta, Telefon ve T.C. Kimlik (SHA-256) doğrulaması gereklidir.
+                {minTierToPropose === 2
+                  ? 'Bir klasöre yeni madde önermek için üye olup e-posta adresinizi doğrulamanız (Seviye 2) yeterlidir.'
+                  : `Bir klasöre yeni madde önermek için Seviye ${minTierToPropose} doğrulaması gereklidir.`}
               </p>
               <button
                 type="button"
@@ -116,7 +120,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 className="memleket-btn-decision w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Seviye 4’e Yükselt</span>
+                <span>Seviye {minTierToPropose}’ye Yükselt</span>
               </button>
             </div>
           ) : submitted ? (

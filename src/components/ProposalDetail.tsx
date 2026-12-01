@@ -405,7 +405,7 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (!isAdmin && citizen.tier < 4) {
+            if (!isAdmin && citizen.tier < appSettings.minTierToPropose) {
               onOpenVerification();
             } else {
               onOpenAddItem(proposal.id);
@@ -413,12 +413,12 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
           }}
           className="memleket-btn-primary px-3 sm:px-3.5 h-9 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
           title={
-            !isAdmin && citizen.tier < 4
-              ? 'Yeni madde eklemek için Seviye 4 (TCKN SHA-256) doğrulaması gereklidir'
+            !isAdmin && citizen.tier < appSettings.minTierToPropose
+              ? `Yeni madde eklemek için ${TIER_META[appSettings.minTierToPropose].shortLabel} doğrulaması gereklidir`
               : 'Klasöre yeni madde ekle'
           }
         >
-          {!isAdmin && citizen.tier < 4 ? (
+          {!isAdmin && citizen.tier < appSettings.minTierToPropose ? (
             <Lock className="w-3.5 h-3.5 shrink-0" />
           ) : (
             <Plus className="w-3.5 h-3.5 shrink-0" />
@@ -1058,8 +1058,8 @@ export const ProposalDetail: React.FC<ProposalDetailProps> = ({
                           <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[var(--color-accent-secondary-solid)]" />
                           <span>
                             Ana maddeye <strong>Alternatif Madde Taslağı</strong> önerebilmek için{' '}
-                            <strong>Seviye {appSettings.minTierToPropose} (T.C. Kimlik SHA-256)</strong>{' '}
-                            doğrulaması zorunludur.
+                            <strong>{TIER_META[appSettings.minTierToPropose].shortLabel}</strong>{' '}
+                            doğrulaması gereklidir.
                           </span>
                         </div>
                         <button

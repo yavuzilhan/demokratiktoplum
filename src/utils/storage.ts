@@ -34,6 +34,7 @@ const STORAGE_KEYS = {
   APP_SETTINGS: 'dt_app_settings_v1',
   SUPPORTED_ALTS: 'dt_supported_alts_v1',
   ELECTION_POLL_MIGRATED: 'dt_election_poll_seeded_v1',
+  MIN_TIER_PROPOSE_V2: 'dt_min_tier_propose_v2',
 };
 
 export function getStoredProposals(): Proposal[] {
@@ -115,7 +116,7 @@ export function getStoredAppSettings(): AppSettings {
       Array.isArray(parsed.categories) && parsed.categories.length > 0
         ? parsed.categories
         : DEFAULT_APP_SETTINGS.categories;
-    return {
+    const merged: AppSettings = {
       ...DEFAULT_APP_SETTINGS,
       ...parsed,
       categories: rawCategories,
@@ -124,6 +125,17 @@ export function getStoredAppSettings(): AppSettings {
           ? parsed.defaultTags
           : DEFAULT_APP_SETTINGS.defaultTags,
     };
+
+    if (localStorage.getItem(STORAGE_KEYS.MIN_TIER_PROPOSE_V2) !== '1') {
+      if (merged.minTierToPropose === 4) {
+        merged.minTierToPropose = 2;
+      }
+      merged.requireAdminModeration = true;
+      localStorage.setItem(STORAGE_KEYS.APP_SETTINGS, JSON.stringify(merged));
+      localStorage.setItem(STORAGE_KEYS.MIN_TIER_PROPOSE_V2, '1');
+    }
+
+    return merged;
   } catch {
     return DEFAULT_APP_SETTINGS;
   }

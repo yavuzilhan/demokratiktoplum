@@ -840,7 +840,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                               S2
                             </td>
                             <td className="px-2.5 sm:px-3 py-2">En fazla {maxTier2PerDevice} üye</td>
-                            <td className="px-2.5 sm:px-3 py-2">Oy (S2) + Destekleme</td>
+                            <td className="px-2.5 sm:px-3 py-2">Oy (S2) + Öneri &amp; Anket Ekleme</td>
                           </tr>
                           <tr>
                             <td className="px-2.5 sm:px-3 py-2 font-bold text-[var(--color-text-primary)] whitespace-nowrap">
@@ -854,7 +854,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                               S4
                             </td>
                             <td className="px-2.5 sm:px-3 py-2">Tekil SHA-256 kilidi</td>
-                            <td className="px-2.5 sm:px-3 py-2">Oy (S4) + Alternatif &amp; Yeni Öneri</td>
+                            <td className="px-2.5 sm:px-3 py-2">En yüksek güven (S4) + Tam yetki</td>
                           </tr>
                         </tbody>
                       </table>
@@ -1137,7 +1137,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                         Açılan Yetkiler
                       </div>
                       <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
-                        Oylarınız Seviye 2 güven sınıfına yükselir ve alternatif taslakları destekleyebilirsiniz.
+                        Oylarınız Seviye 2 güven sınıfına yükselir; yönetici onaylı yeni öneri, anket ve alternatif taslak ekleyebilirsiniz.
                       </p>
                     </div>
                   </div>
@@ -1453,7 +1453,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                           Açılan Seviye 4 Yetkileri
                         </div>
                         <p className="text-[11.5px] text-[var(--color-text-muted)] leading-relaxed">
-                          Seviye 4 oy, alternatif madde taslağı önerme ve yeni öneri klasörü / madde açma.
+                          Oylarınız en yüksek güven düzeyi olan Seviye 4 sınıfında sayılır ve tekil kimlik rozeti kazanırsınız.
                         </p>
                       </div>
 

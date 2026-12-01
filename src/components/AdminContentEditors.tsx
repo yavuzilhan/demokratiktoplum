@@ -197,7 +197,9 @@ export const ProposalEditForm: React.FC<ProposalEditFormProps> = ({
             className="w-full h-9 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)] cursor-pointer"
           >
             <option value="approved">Yayında (Onaylı)</option>
+            <option value="draft">Taslak</option>
             <option value="pending">Onay Bekliyor</option>
+            <option value="archived">Arşivde (Pasif)</option>
             <option value="rejected">Reddedildi</option>
           </select>
         </div>
@@ -487,7 +489,9 @@ export const ItemEditForm: React.FC<ItemEditFormProps> = ({
             className="w-full h-9 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)] cursor-pointer"
           >
             <option value="approved">Yayında (Onaylı)</option>
+            <option value="draft">Taslak</option>
             <option value="pending">Onay Bekliyor</option>
+            <option value="archived">Arşivde (Pasif)</option>
             <option value="rejected">Reddedildi</option>
           </select>
         </div>
@@ -756,7 +760,9 @@ export const CommentEditForm: React.FC<CommentEditFormProps> = ({
             className="w-full h-9 px-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-primary)] cursor-pointer"
           >
             <option value="approved">Yayında (Onaylı)</option>
+            <option value="draft">Taslak</option>
             <option value="pending">Onay Bekliyor</option>
+            <option value="archived">Arşivde (Pasif)</option>
             <option value="rejected">Reddedildi</option>
           </select>
         </div>

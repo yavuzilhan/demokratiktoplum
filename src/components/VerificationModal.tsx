@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   ShieldCheck,
@@ -22,6 +22,11 @@ import {
   updateProfile,
   signOut,
   reload,
+  RecaptchaVerifier,
+  linkWithPhoneNumber,
+  PhoneAuthProvider,
+  updatePhoneNumber,
+  ConfirmationResult,
 } from 'firebase/auth';
 import { auth, googleProvider, appleProvider } from '../firebase';
 import { AppSettings, CitizenProfile, VerificationTier } from '../types';
@@ -88,11 +93,16 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
   const [emailVerificationSent, setEmailVerificationSent] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  // Step 3: Phone OTP state
+  // Step 3: Real Phone SMS Auth state (Firebase Phone Auth + invisible reCAPTCHA)
   const [phoneInput, setPhoneInput] = useState('');
+  const [sentPhoneE164, setSentPhoneE164] = useState('');
   const [otpSent, setOtpSent] = useState(false);
-  const [generatedOtp, setGeneratedOtp] = useState('');
   const [otpInput, setOtpInput] = useState('');
+  const [smsResendCooldown, setSmsResendCooldown] = useState(0);
+  const confirmationResultRef = useRef<ConfirmationResult | null>(null);
+  const phoneVerificationIdRef = useRef<string | null>(null);
+  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
+  const recaptchaContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Step 4: TCKN SHA-256 state (raw TCKN kept ONLY in transient input state, wiped immediately after hashing)
   const [tcknInput, setTcknInput] = useState('');
@@ -104,6 +114,28 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [showStepDetails, setShowStepDetails] = useState(false);
 
+  const clearRecaptcha = () => {
+    try {
+      recaptchaRef.current?.clear();
+    } catch {
+      // ignore cleanup errors
+    }
+    recaptchaRef.current = null;
+    if (recaptchaContainerRef.current) {
+      recaptchaContainerRef.current.innerHTML = '';
+    }
+  };
+
+  const resetPhoneFlow = () => {
+    setOtpSent(false);
+    setOtpInput('');
+    setSentPhoneE164('');
+    setSmsResendCooldown(0);
+    confirmationResultRef.current = null;
+    phoneVerificationIdRef.current = null;
+    clearRecaptcha();
+  };
+
   const clearTransientFormState = () => {
     setFullNameInput('');
     setEmailInput('');
@@ -111,9 +143,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
     setEmailVerificationSent(false);
     setResendCooldown(0);
     setPhoneInput('');
-    setOtpSent(false);
-    setGeneratedOtp('');
-    setOtpInput('');
+    resetPhoneFlow();
     setTcknInput('');
     setComputedHashPreview(null);
     setError(null);
@@ -136,9 +166,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
       setInfoMsg(null);
       setPasswordInput('');
       setPhoneInput('');
-      setOtpSent(false);
-      setGeneratedOtp('');
-      setOtpInput('');
+      resetPhoneFlow();
       setTcknInput('');
       setComputedHashPreview(null);
 
@@ -156,6 +184,8 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
       } else {
         setEmailVerificationSent(false);
       }
+    } else {
+      clearRecaptcha();
     }
   }, [
     isOpen,
@@ -170,12 +200,26 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
   ]);
 
   useEffect(() => {
+    return () => {
+      clearRecaptcha();
+    };
+  }, []);
+
+  useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = window.setInterval(() => {
       setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (smsResendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setSmsResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [smsResendCooldown]);
 
   if (!isOpen) return null;
 
@@ -200,7 +244,37 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
       return 'Bu alan adı sistemin yetkili giriş alan adları listesinde henüz tanımlı değil. Alan adını sistem güvenlik ayarlarına ekleyerek bu sorunu çözebilirsiniz.';
     }
     if (code === 'auth/operation-not-allowed') {
-      return 'Bu giriş yöntemi sistem ayarlarında henüz etkinleştirilmemiş.';
+      return 'Bu doğrulama yöntemi (SMS / giriş sağlayıcısı) sistem ayarlarında henüz etkinleştirilmemiş.';
+    }
+    if (code === 'auth/billing-not-enabled') {
+      return 'SMS gönderimi için sistem tarafında SMS faturalandırma / kota planının etkinleştirilmesi gerekiyor.';
+    }
+    if (code === 'auth/invalid-phone-number' || code === 'auth/missing-phone-number') {
+      return 'Geçersiz cep telefonu numarası. Lütfen 5XX XXX XX XX veya +90 5XX XXX XX XX biçiminde girin.';
+    }
+    if (code === 'auth/invalid-verification-code') {
+      return 'Girilen 6 haneli SMS doğrulama kodu geçersiz. Lütfen kontrol edip tekrar deneyin.';
+    }
+    if (code === 'auth/code-expired' || code === 'auth/session-expired') {
+      return 'Doğrulama kodunun süresi doldu. Lütfen yeni bir SMS kodu isteyin.';
+    }
+    if (
+      code === 'auth/credential-already-in-use' ||
+      code === 'auth/account-exists-with-different-credential'
+    ) {
+      return 'Bu cep telefonu numarası başka bir kullanıcı hesabına zaten bağlı.';
+    }
+    if (code === 'auth/provider-already-linked') {
+      return 'Bu hesaba zaten doğrulanmış bir telefon numarası bağlı.';
+    }
+    if (code === 'auth/quota-exceeded') {
+      return 'Günlük SMS gönderim kotası doldu. Lütfen daha sonra tekrar deneyin.';
+    }
+    if (code === 'auth/captcha-check-failed' || code === 'auth/missing-client-identifier') {
+      return 'Güvenlik doğrulaması (reCAPTCHA) tamamlanamadı. Sayfayı yenileyip tekrar deneyin.';
+    }
+    if (code === 'auth/requires-recent-login') {
+      return 'Güvenlik gereği telefon numaranızı doğrulamak için çıkış yapıp yeniden giriş yapmanız gerekiyor.';
     }
     return 'Kimlik doğrulama işlemi tamamlanamadı. Lütfen bilgilerinizi kontrol edip tekrar deneyin.';
   };
@@ -415,33 +489,84 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
     }
   };
 
-  // Step 3: Send SMS OTP
-  const handleSendOtp = (e: React.FormEvent) => {
-    e.preventDefault();
+  const normalizePhoneToE164 = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    const digits = trimmed.replace(/\D/g, '');
+    if (trimmed.startsWith('+') && digits.length >= 10 && digits.length <= 15) {
+      return `+${digits}`;
+    }
+    if (digits.startsWith('90') && digits.length === 12 && digits[2] === '5') {
+      return `+${digits}`;
+    }
+    if (digits.startsWith('0') && digits.length === 11 && digits[1] === '5') {
+      return `+90${digits.slice(1)}`;
+    }
+    if (digits.startsWith('5') && digits.length === 10) {
+      return `+90${digits}`;
+    }
+    return null;
+  };
+
+  // Step 3: Send Real SMS OTP via Phone Authentication + Invisible reCAPTCHA
+  const sendSmsVerificationCode = async (rawPhone: string) => {
     setError(null);
     setInfoMsg(null);
 
-    if (citizen.tier < 2) {
-      setError('Telefon doğrulamasından önce Seviye 2 (E-posta) doğrulamasını tamamlamalısınız.');
+    if (citizen.tier < 2 || !auth.currentUser) {
+      setError('Telefon doğrulamasından önce Seviye 2 (E-posta) oturumunuzu tamamlamalısınız.');
       setActiveStep(2);
       return;
     }
 
-    const digits = phoneInput.replace(/\D/g, '');
-    if (digits.length < 10) {
-      setError('Lütfen geçerli bir 10 haneli cep telefonu numarası girin (5XX XXX XX XX).');
+    const e164Phone = normalizePhoneToE164(rawPhone);
+    if (!e164Phone) {
+      setError('Lütfen geçerli bir cep telefonu numarası girin (ör. 5XX XXX XX XX).');
       return;
     }
 
-    // Generate cryptographically random 6-digit OTP for SMS flow
-    const array = new Uint32Array(1);
-    window.crypto.getRandomValues(array);
-    const code = String(100000 + (array[0] % 900000));
-    setGeneratedOtp(code);
-    setOtpSent(true);
-    setInfoMsg(
-      `SMS doğrulama kodu hazırlandı. Test / Önizleme doğrulama kodu: ${code} (Canlı ortamda SMS servisi üzerinden iletilir).`
-    );
+    if (!recaptchaContainerRef.current) {
+      setError('Güvenlik doğrulama bileşeni başlatılamadı. Pencereyi kapatıp tekrar açın.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      auth.languageCode = 'tr';
+      clearRecaptcha();
+      const verifier = new RecaptchaVerifier(auth, recaptchaContainerRef.current, {
+        size: 'invisible',
+      });
+      recaptchaRef.current = verifier;
+
+      if (auth.currentUser.phoneNumber) {
+        const provider = new PhoneAuthProvider(auth);
+        const verificationId = await provider.verifyPhoneNumber(e164Phone, verifier);
+        phoneVerificationIdRef.current = verificationId;
+        confirmationResultRef.current = null;
+      } else {
+        const confirmation = await linkWithPhoneNumber(auth.currentUser, e164Phone, verifier);
+        confirmationResultRef.current = confirmation;
+        phoneVerificationIdRef.current = null;
+      }
+
+      setSentPhoneE164(e164Phone);
+      setOtpSent(true);
+      setOtpInput('');
+      setSmsResendCooldown(60);
+      setInfoMsg(
+        `6 haneli doğrulama kodu ${maskPhoneNumber(e164Phone)} numarasına SMS olarak gönderildi.`
+      );
+    } catch (err) {
+      clearRecaptcha();
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendSmsVerificationCode(phoneInput);
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -449,27 +574,49 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
     setError(null);
     setInfoMsg(null);
 
-    if (otpInput.trim() !== generatedOtp) {
-      setError('Girilen 6 haneli doğrulama kodu eşleşmiyor.');
+    const code = otpInput.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setError('Lütfen SMS ile gelen 6 haneli doğrulama kodunu eksiksiz girin.');
+      return;
+    }
+
+    if (!auth.currentUser) {
+      setError('Oturumunuz zaman aşımına uğradı. Lütfen tekrar giriş yapın.');
+      setActiveStep(2);
+      return;
+    }
+
+    if (!confirmationResultRef.current && !phoneVerificationIdRef.current) {
+      setError('Doğrulama oturumu bulunamadı. Lütfen yeni bir SMS kodu isteyin.');
+      resetPhoneFlow();
       return;
     }
 
     setLoading(true);
     try {
+      if (confirmationResultRef.current) {
+        await confirmationResultRef.current.confirm(code);
+      } else if (phoneVerificationIdRef.current) {
+        const credential = PhoneAuthProvider.credential(phoneVerificationIdRef.current, code);
+        await updatePhoneNumber(auth.currentUser, credential);
+      }
+
+      const verifiedPhone = sentPhoneE164 || auth.currentUser.phoneNumber || phoneInput;
       const nextTier: VerificationTier = Math.max(citizen.tier, 3) as VerificationTier;
       const updated: CitizenProfile = {
         ...citizen,
-        phoneMasked: maskPhoneNumber(phoneInput),
+        phoneMasked: maskPhoneNumber(verifiedPhone),
         phoneVerified: true,
         tier: nextTier,
         isVerified: nextTier === 4,
       };
       await syncUserProfileToFirestore(updated);
       onSaveProfile(updated, tier3Details.upgradeNote);
-      setOtpSent(false);
-      setOtpInput('');
+      resetPhoneFlow();
       setInfoMsg(tier3Details.upgradeNote);
       setActiveStep(4);
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -1227,22 +1374,29 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                     <label className="block text-xs font-semibold text-[var(--color-text-secondary)]">
                       Cep Telefonu Numarası (TR)
                     </label>
-                    <input
-                      type="tel"
-                      value={phoneInput}
-                      onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="5XX XXX XX XX"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-sm font-mono text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-solid)]"
-                      required
-                    />
+                    <div className="flex items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] focus-within:bg-[var(--color-surface)] focus-within:border-[var(--color-accent-solid)] overflow-hidden">
+                      <span className="px-3 py-2.5 text-sm font-mono font-semibold text-[var(--color-text-muted)] border-r border-[var(--color-border)] select-none">
+                        +90
+                      </span>
+                      <input
+                        type="tel"
+                        value={phoneInput}
+                        onChange={(e) => setPhoneInput(e.target.value)}
+                        placeholder="5XX XXX XX XX"
+                        disabled={loading}
+                        className="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm font-mono text-[var(--color-text-primary)] focus:outline-none"
+                        required
+                      />
+                    </div>
                   </div>
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      className="memleket-btn-primary w-full sm:w-auto justify-center px-5 min-h-[42px] sm:min-h-0 py-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      disabled={loading}
+                      className="memleket-btn-primary w-full sm:w-auto justify-center px-5 min-h-[42px] sm:min-h-0 py-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       <Smartphone className="w-3.5 h-3.5" />
-                      <span>Doğrulama Kodu Gönder</span>
+                      <span>{loading ? 'SMS Gönderiliyor…' : 'Doğrulama Kodu Gönder'}</span>
                     </button>
                   </div>
                 </form>
@@ -1255,32 +1409,48 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                     <input
                       type="text"
                       inputMode="numeric"
+                      autoComplete="one-time-code"
                       maxLength={6}
                       value={otpInput}
                       onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
                       placeholder="6 haneli kod"
+                      disabled={loading}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-base font-mono tracking-widest text-[var(--color-text-primary)] focus:outline-none focus:bg-[var(--color-surface)] focus:border-[var(--color-accent-secondary-solid)]"
                       required
                     />
                   </div>
                   <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpSent(false);
-                        setOtpInput('');
-                      }}
-                      className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] py-1.5 cursor-pointer"
-                    >
-                      Numarayı değiştir
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => {
+                          resetPhoneFlow();
+                          setError(null);
+                          setInfoMsg(null);
+                        }}
+                        className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] py-1.5 cursor-pointer"
+                      >
+                        Numarayı değiştir
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loading || smsResendCooldown > 0}
+                        onClick={() => sendSmsVerificationCode(sentPhoneE164 || phoneInput)}
+                        className="text-xs font-semibold text-[var(--color-accent-secondary-text)] hover:underline underline-offset-2 py-1.5 cursor-pointer disabled:opacity-50 disabled:no-underline"
+                      >
+                        {smsResendCooldown > 0
+                          ? `Tekrar gönder (${smsResendCooldown}s)`
+                          : 'Kodu Tekrar Gönder'}
+                      </button>
+                    </div>
                     <button
                       type="submit"
                       disabled={loading}
-                      className="memleket-btn-decision w-full sm:w-auto justify-center px-5 min-h-[42px] sm:min-h-0 py-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      className="memleket-btn-decision w-full sm:w-auto justify-center px-5 min-h-[42px] sm:min-h-0 py-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Kodu Doğrula ve Seviye 3’e Geç</span>
+                      <span>{loading ? 'Doğrulanıyor…' : 'Kodu Doğrula ve Seviye 3’e Geç'}</span>
                     </button>
                   </div>
                 </form>
@@ -1534,6 +1704,9 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
             Kapat
           </button>
         </div>
+
+        {/* Invisible reCAPTCHA mount container for Phone SMS verification */}
+        <div ref={recaptchaContainerRef} className="sr-only" aria-hidden="true" />
       </div>
     </div>
   );

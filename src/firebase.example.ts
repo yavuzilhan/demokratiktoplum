@@ -6,14 +6,19 @@ import {
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
+/**
+ * Copy this file to `src/firebase.ts` and configure your values in `.env`
+ * (see `.env.example`). `src/firebase.ts` is gitignored so your project config
+ * stays out of version control.
+ */
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyBUi5FGN-3NMY35EHnckabM0f6TL0i38as',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'demokratik-toplum.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'demokratik-toplum',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'demokratik-toplum.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '377964803098',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:377964803098:web:4316448233b8683154cda3',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-3Z2SY1EQWR',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '',
 };
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);

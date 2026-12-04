@@ -4,6 +4,27 @@ dist/
 coverage/
 .DS_Store
 *.log
+
+# Environment & Secrets
 .env*
 !.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*service-account*.json
+*firebase-adminsdk*.json
+serviceAccountKey.json
+
+# Firebase Project & Config Files (contains keys / project IDs)
 .firebase/
+.firebaserc
+src/firebase.ts
+firebase-applet-config.json
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Local uploaded preview screenshots
+public/assets/aistudio/
+
